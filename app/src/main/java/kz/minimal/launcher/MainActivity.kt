@@ -229,6 +229,7 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshSetup()
         StepTracker.sample(this) { mini.refresh(apps, force = true) }
+        mini.refreshStatus()
     }
 
     // ================= шапка =================
@@ -603,6 +604,11 @@ class MainActivity : Activity() {
         ) {
             add("Разрешить «Физическая активность» — для шагов") {
                 requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), REQ_CAL)
+            }
+        }
+        if (MiniType.STATUS in Prefs.miniEnabled(this) && StatusData.isDualSim(this) && !StatusData.canReadSims(this)) {
+            add("Разрешить «Телефон» — для сигнала двух SIM в статусе") {
+                requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), StatusRow.REQ_PHONE)
             }
         }
         if (Prefs.lockEnabled(this) || MiniType.EVENT in Prefs.miniEnabled(this)) {
