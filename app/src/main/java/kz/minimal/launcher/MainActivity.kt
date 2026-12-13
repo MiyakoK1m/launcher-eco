@@ -242,7 +242,7 @@ class MainActivity : Activity() {
 
         val clockRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.BOTTOM
+            gravity = Gravity.TOP
         }
         val clock = TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "h:mm"
@@ -285,26 +285,50 @@ class MainActivity : Activity() {
         row.addView(sortToggle)
 
         clockRow.addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
-        // Справа от часов: лимиты Claude, под ними шестерёнка — меню настроек.
+        // Справа от часов: лимиты Claude, верх надписи «Claude» — на уровне верха цифр.
         val rightCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
         }
         rightCol.addView(mini.claudeBox, LinearLayout.LayoutParams(WRAP, WRAP))
-        rightCol.addView(GearIcon(this).apply {
+        clockRow.addView(rightCol)
+        clockRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> alignClaude(clock, rightCol) }
+
+        // Строка даты: дата слева, шестерёнка (меню настроек) справа.
+        val dateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        dateRow.addView(date, LinearLayout.LayoutParams(0, WRAP, 1f))
+        dateRow.addView(GearIcon(this).apply {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             contentDescription = "Настройки"
             setOnClickListener { mainMenu() }
         }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(-2) })
-        clockRow.addView(rightCol)
+
         box.addView(mini.status.view)
         box.addView(clockRow.apply { setPadding(0, dp(18), 0, 0) })
-        box.addView(date)
+        box.addView(dateRow)
         box.addView(mini.lines)
         box.addView(setupBox)
         box.addView(widgetBox)
         box.addView(row)
         return box
+    }
+
+    /** Сдвигает блок Claude так, чтобы верх буквы «C» совпал с верхом цифр часов. */
+    private fun alignClaude(clock: TextView, rightCol: LinearLayout) {
+        val first = mini.claudeBox.getChildAt(0) as? TextView ?: return
+        if (clock.height == 0 || first.height == 0) return
+        val r = android.graphics.Rect()
+        clock.paint.getTextBounds("0", 0, 1, r)
+        val clockCapTop = clock.top + clock.baseline + r.top
+        first.paint.getTextBounds("C", 0, 1, r)
+        val labelCapTop = rightCol.top + mini.claudeBox.top + first.top + first.baseline + r.top
+        val newPad = (rightCol.paddingTop + clockCapTop - labelCapTop).coerceAtLeast(0)
+        if (kotlin.math.abs(newPad - rightCol.paddingTop) > 1) {
+            rightCol.post { rightCol.setPadding(0, newPad, 0, 0) }
+        }
     }
 
     // ================= список приложений =================
