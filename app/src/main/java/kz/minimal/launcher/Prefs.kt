@@ -69,6 +69,9 @@ object Prefs {
     fun blocksJson(c: Context) = p(c).getString("blocks", "[]") ?: "[]"
     fun setBlocksJson(c: Context, v: String) = p(c).edit().putString("blocks", v).commit()
 
+    fun blockPeriodWeek(c: Context) = p(c).getBoolean("block_week", false)
+    fun setBlockPeriodWeek(c: Context, v: Boolean) = p(c).edit().putBoolean("block_week", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

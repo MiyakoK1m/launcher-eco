@@ -63,11 +63,25 @@ object AppRepository {
      * Так же считает «Цифровое благополучие», поэтому цифры близки.
      */
     fun todayUsage(ctx: Context): Map<String, Long> {
-        val usm = ctx.getSystemService(UsageStatsManager::class.java)
         val start = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+        return usageSince(ctx, start)
+    }
+
+    /** Сегодня + 6 предыдущих дней. */
+    fun weekUsage(ctx: Context): Map<String, Long> {
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_MONTH, -6)
+        }.timeInMillis
+        return usageSince(ctx, start)
+    }
+
+    fun usageSince(ctx: Context, start: Long): Map<String, Long> {
+        val usm = ctx.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
         val result = HashMap<String, Long>()
         val open = HashMap<String, Long>()          // "pkg/class" -> время открытия

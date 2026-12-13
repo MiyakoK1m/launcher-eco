@@ -507,31 +507,9 @@ class MainActivity : Activity() {
             return
         }
         val never = Blocker.neverBlock(this)
-        val active = Blocker.active(this)
-        val collator = Collator.getInstance()
-        val choices = apps.filter { !it.otherProfile && it.pkg !in never }
-            .distinctBy { it.pkg }
-            .sortedWith(compareByDescending<AppEntry> { it.usageMs / 60_000 }
-                .then(compareBy<AppEntry, String>(collator) { it.label }))
+        val choices = apps.filter { !it.otherProfile && it.pkg !in never }.distinctBy { it.pkg }
         if (choices.isEmpty()) { toast("Список приложений ещё загружается"); return }
-        val names = choices.map { e ->
-            val b = active[e.pkg]
-            when {
-                b != null -> "${e.label}   🔒 ${formatUsage(Blocker.remaining(this, b)).ifEmpty { "<1 м" }}"
-                e.usageMs >= 60_000 -> "${e.label}   · ${formatUsage(e.usageMs)}"
-                else -> e.label
-            }
-        }.toTypedArray()
-        val checked = BooleanArray(choices.size)
-        AlertDialog.Builder(this, Ui.DIALOG)
-            .setTitle("Что заблокировать?")
-            .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
-            .setPositiveButton("Далее") { _, _ ->
-                val picked = choices.filterIndexed { i, _ -> checked[i] }
-                if (picked.isEmpty()) toast("Ничего не выбрано") else chooseDuration(picked)
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
+        BlockPicker(this, choices) { picked -> chooseDuration(picked) }.show()
     }
 
     private fun chooseDuration(picked: List<AppEntry>) {
