@@ -65,6 +65,10 @@ object Prefs {
     fun updateChecked(c: Context) = p(c).getLong("upd_checked", 0L)
     fun setUpdateChecked(c: Context, v: Long) = p(c).edit().putLong("upd_checked", v).apply()
 
+    // Блокировки приложений
+    fun blocksJson(c: Context) = p(c).getString("blocks", "[]") ?: "[]"
+    fun setBlocksJson(c: Context, v: String) = p(c).edit().putString("blocks", v).commit()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

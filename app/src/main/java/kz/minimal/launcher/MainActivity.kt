@@ -53,8 +53,10 @@ class MainActivity : Activity() {
     private lateinit var launcherApps: LauncherApps
     private lateinit var mini: MiniPanel
     private var update: Updater.Info? = null
+    private var blocks: Map<String, Block> = emptyMap()
     private val ticker = object : Runnable {
         override fun run() {
+            applyFilter()
             mini.refresh(apps)
             main.postDelayed(this, 60_000)
         }
@@ -246,7 +248,12 @@ class MainActivity : Activity() {
                 applyFilter()
             }
         }
+        val blockBtn = label("🔒 блок", 13f, Ui.DIM, Ui.REGULAR).apply {
+            setPadding(dp(12), dp(6), dp(4), dp(6))
+            setOnClickListener { startBlockFlow() }
+        }
         row.addView(summary, LinearLayout.LayoutParams(0, WRAP, 1f))
+        row.addView(blockBtn)
         row.addView(sortToggle)
 
         clockRow.addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -291,6 +298,7 @@ class MainActivity : Activity() {
                 visible.sortedWith(byName)
             }
         }
+        blocks = Blocker.active(this)
         adapter.submit(list)
 
         sortToggle.text = if (Prefs.sortByUsage(this)) "↕ по времени" else "↕ А–Я"
@@ -304,6 +312,10 @@ class MainActivity : Activity() {
         adapter.items.getOrNull(listPos - listView.headerViewsCount)
 
     private fun launch(e: AppEntry) {
+        if (!e.otherProfile && blocks.containsKey(e.pkg) && Blocker.blockOf(this, e.pkg) != null) {
+            startActivity(Intent(this, BlockedActivity::class.java).putExtra(BlockedActivity.EXTRA_PKG, e.pkg))
+            return
+        }
         try {
             launcherApps.startMainActivity(e.component, e.user, null, null)
         } catch (x: Exception) {
@@ -365,9 +377,19 @@ class MainActivity : Activity() {
                 })
             }
             val e = items[position]
-            (row.getChildAt(0) as TextView).text = e.label
-            (row.getChildAt(1) as TextView).text =
-                if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+            val name = row.getChildAt(0) as TextView
+            val right = row.getChildAt(1) as TextView
+            name.text = e.label
+            val b = if (e.otherProfile) null else blocks[e.pkg]
+            if (b != null) {
+                name.alpha = 0.35f
+                right.setTextColor(Ui.ACCENT)
+                right.text = "🔒 " + formatUsage(Blocker.remaining(this@MainActivity, b)).ifEmpty { "<1 м" }
+            } else {
+                name.alpha = 1f
+                right.setTextColor(Ui.DIM)
+                right.text = if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+            }
             return row
         }
     }
@@ -467,6 +489,138 @@ class MainActivity : Activity() {
             }
         }
         setupBox.visibility = if (setupBox.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    // ================= блокировка приложений =================
+
+    private fun startBlockFlow() {
+        if (!AppRepository.hasUsageAccess(this) || !Settings.canDrawOverlays(this)) {
+            AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Нужны два разрешения")
+                .setMessage("Чтобы блокировка работала во всём телефоне, а не только в лаунчере, включите для Minimal:\n\n• Доступ к статистике использования\n• Поверх других приложений")
+                .setPositiveButton("Открыть") { _, _ ->
+                    if (!AppRepository.hasUsageAccess(this)) safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    else safeStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("Отмена", null)
+                .show()
+            return
+        }
+        val never = Blocker.neverBlock(this)
+        val active = Blocker.active(this)
+        val collator = Collator.getInstance()
+        val choices = apps.filter { !it.otherProfile && it.pkg !in never }
+            .distinctBy { it.pkg }
+            .sortedWith(compareByDescending<AppEntry> { it.usageMs / 60_000 }
+                .then(compareBy<AppEntry, String>(collator) { it.label }))
+        if (choices.isEmpty()) { toast("Список приложений ещё загружается"); return }
+        val names = choices.map { e ->
+            val b = active[e.pkg]
+            when {
+                b != null -> "${e.label}   🔒 ${formatUsage(Blocker.remaining(this, b)).ifEmpty { "<1 м" }}"
+                e.usageMs >= 60_000 -> "${e.label}   · ${formatUsage(e.usageMs)}"
+                else -> e.label
+            }
+        }.toTypedArray()
+        val checked = BooleanArray(choices.size)
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Что заблокировать?")
+            .setMultiChoiceItems(names, checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Далее") { _, _ ->
+                val picked = choices.filterIndexed { i, _ -> checked[i] }
+                if (picked.isEmpty()) toast("Ничего не выбрано") else chooseDuration(picked)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun chooseDuration(picked: List<AppEntry>) {
+        val now = java.util.Calendar.getInstance()
+        val endOfDay = (now.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_MONTH, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val morning = (now.clone() as java.util.Calendar).apply {
+            if (get(java.util.Calendar.HOUR_OF_DAY) >= 8) add(java.util.Calendar.DAY_OF_MONTH, 1)
+            set(java.util.Calendar.HOUR_OF_DAY, 8); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val t = System.currentTimeMillis()
+        val min = 60_000L
+        val opts: List<Pair<String, Long>> = listOf(
+            "15 минут" to 15 * min,
+            "30 минут" to 30 * min,
+            "1 час" to 60 * min,
+            "2 часа" to 120 * min,
+            "4 часа" to 240 * min,
+            "До конца дня" to endOfDay - t,
+            "До 8:00 утра" to morning - t,
+            "Своё время…" to -1L,
+        )
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("На сколько?")
+            .setItems(opts.map { it.first }.toTypedArray()) { _, i ->
+                val ms = opts[i].second
+                if (ms < 0) customDuration(picked) else confirmBlock(picked, ms)
+            }
+            .show()
+    }
+
+    private fun customDuration(picked: List<AppEntry>) {
+        val hours = android.widget.NumberPicker(this).apply { minValue = 0; maxValue = 72; value = 1 }
+        val minutesValues = (0..55 step 5).map { it.toString().padStart(2, '0') }.toTypedArray()
+        val minutes = android.widget.NumberPicker(this).apply {
+            minValue = 0; maxValue = minutesValues.size - 1; displayedValues = minutesValues
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(16), dp(16), 0)
+            addView(hours); addView(label("ч", 16f, Ui.DIM).apply { setPadding(dp(8), 0, dp(24), 0) })
+            addView(minutes); addView(label("мин", 16f, Ui.DIM).apply { setPadding(dp(8), 0, 0, 0) })
+        }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Своё время")
+            .setView(box)
+            .setPositiveButton("Далее") { _, _ ->
+                val ms = (hours.value * 60L + minutes.value * 5L) * 60_000L
+                if (ms <= 0) toast("Укажите время больше нуля") else confirmBlock(picked, ms)
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun confirmBlock(picked: List<AppEntry>, ms: Long) {
+        val until = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
+            .format(java.util.Date(System.currentTimeMillis() + ms))
+        val strict = android.widget.CheckBox(this).apply {
+            text = "Строгий режим: заблокировать также Настройки, Play Маркет и Galaxy Store, чтобы блок нельзя было обойти (удаление, отключение разрешений). Шторка уведомлений и звонки работают."
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(dp(8), 0, 0, 0)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(label(picked.joinToString(", ") { it.label }, 15f, Ui.DIM, Ui.REGULAR).apply {
+                setPadding(0, 0, 0, dp(16))
+            })
+            addView(strict)
+        }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Заблокировать до $until?\nОтменить будет нельзя.")
+            .setView(box)
+            .setPositiveButton("Заблокировать") { _, _ ->
+                val pkgs = picked.map { it.pkg }.toMutableSet()
+                if (strict.isChecked) pkgs += Blocker.STRICT_PKGS
+                Blocker.add(this, pkgs, ms)
+                LockService.sync(this)
+                applyFilter()
+                toast("Заблокировано до $until")
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
     }
 
     // ================= обновления =================
