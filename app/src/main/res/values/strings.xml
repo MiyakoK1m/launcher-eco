@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Minimal</string>
+    <string name="lock_name">Minimal · экран блокировки</string>
+</resources>

@@ -1,0 +1,456 @@
+package kz.minimal.launcher
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.role.RoleManager
+import android.content.ContentUris
+import android.content.Intent
+import android.content.pm.LauncherApps
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.UserHandle
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.PopupMenu
+import android.widget.TextClock
+import android.widget.TextView
+import java.text.Collator
+import java.util.concurrent.Executors
+
+class MainActivity : Activity() {
+
+    companion object {
+        private const val REQ_CAL = 11
+        private const val REQ_HOME = 12
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+
+    private lateinit var listView: ListView
+    private lateinit var search: EditText
+    private lateinit var setupBox: LinearLayout
+    private lateinit var widgetBox: LinearLayout
+    private lateinit var summary: TextView
+    private lateinit var sortToggle: TextView
+    private lateinit var widgets: WidgetController
+    private lateinit var launcherApps: LauncherApps
+
+    private val adapter = AppAdapter()
+    private var apps: List<AppEntry> = emptyList()
+    private val io = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    private val pkgCallback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = reload()
+        override fun onPackageAdded(packageName: String, user: UserHandle) = reload()
+        override fun onPackageChanged(packageName: String, user: UserHandle) = reload()
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reload()
+    }
+
+    // ================= жизненный цикл =================
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        launcherApps = getSystemService(LauncherApps::class.java)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            fitsSystemWindows = true
+            setBackgroundColor(Color.BLACK)
+            isFocusableInTouchMode = true
+        }
+
+        listView = ListView(this).apply {
+            divider = null
+            dividerHeight = 0
+            isVerticalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addHeaderView(buildHeader(), null, false)
+            adapter = this@MainActivity.adapter
+            setOnItemClickListener { _, _, pos, _ -> itemAt(pos)?.let { launch(it) } }
+            setOnItemLongClickListener { _, v, pos, _ ->
+                itemAt(pos)?.let { appMenu(v, it) }
+                true
+            }
+        }
+
+        search = EditText(this).apply {
+            hint = "поиск"
+            setHintTextColor(Ui.DIM)
+            setTextColor(Color.WHITE)
+            textSize = 17f
+            typeface = Ui.LIGHT
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_GO
+            background = GradientDrawable().apply {
+                setColor(Ui.FIELD); cornerRadius = dp(24).toFloat()
+            }
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = applyFilter()
+            })
+            setOnEditorActionListener { _, _, _ ->
+                adapter.items.firstOrNull()?.let { launch(it) }
+                true
+            }
+        }
+
+        root.addView(listView, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(search, LinearLayout.LayoutParams(MATCH, WRAP).apply {
+            setMargins(dp(16), dp(8), dp(16), dp(12))
+        })
+        setContentView(root)
+        root.requestFocus()
+
+        widgets = WidgetController(this, widgetBox)
+        widgets.restore()
+        launcherApps.registerCallback(pkgCallback, main)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try { widgets.host.startListening() } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        reload()
+        refreshSetup()
+        LockService.sync(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        try { widgets.host.stopListening() } catch (_: Exception) {}
+        if (search.text.isNotEmpty()) search.setText("")
+    }
+
+    override fun onDestroy() {
+        launcherApps.unregisterCallback(pkgCallback)
+        io.shutdown()
+        super.onDestroy()
+    }
+
+    /** Нажатие «Домой», когда лаунчер уже открыт: сброс поиска и прокрутка наверх. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        search.setText("")
+        hideKeyboard()
+        listView.setSelection(0)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        search.setText("")
+        hideKeyboard()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!widgets.onActivityResult(requestCode, resultCode)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+        refreshSetup()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refreshSetup()
+    }
+
+    // ================= шапка =================
+
+    private fun buildHeader(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(28), dp(16), dp(4))
+            setOnLongClickListener { mainMenu(); true }
+        }
+
+        val clock = TextClock(this).apply {
+            format24Hour = "HH:mm"; format12Hour = "h:mm"
+            textSize = 64f; setTextColor(Color.WHITE); typeface = Ui.THIN
+            setPadding(dp(8), 0, 0, 0)
+            setOnClickListener { safeStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
+            setOnLongClickListener { mainMenu(); true }
+        }
+        val date = TextClock(this).apply {
+            format24Hour = "EEEE, d MMMM"; format12Hour = "EEEE, d MMMM"
+            textSize = 16f; setTextColor(Ui.DIM); typeface = Ui.LIGHT
+            setPadding(dp(8), 0, 0, 0)
+            setOnClickListener { openCalendar() }
+            setOnLongClickListener { mainMenu(); true }
+        }
+
+        setupBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(12), dp(8), 0)
+        }
+        widgetBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(20), dp(8), dp(6))
+        }
+        summary = label("", 13f, Ui.DIM, Ui.REGULAR)
+        sortToggle = label("", 13f, Ui.DIM, Ui.REGULAR).apply {
+            setPadding(dp(12), dp(6), 0, dp(6))
+            setOnClickListener {
+                Prefs.setSortByUsage(this@MainActivity, !Prefs.sortByUsage(this@MainActivity))
+                applyFilter()
+            }
+        }
+        row.addView(summary, LinearLayout.LayoutParams(0, WRAP, 1f))
+        row.addView(sortToggle)
+
+        box.addView(clock)
+        box.addView(date)
+        box.addView(setupBox)
+        box.addView(widgetBox)
+        box.addView(row)
+        return box
+    }
+
+    // ================= список приложений =================
+
+    private fun reload() {
+        io.execute {
+            val list = try { AppRepository.load(this) } catch (e: Exception) { emptyList() }
+            main.post {
+                if (isDestroyed) return@post
+                apps = list
+                applyFilter()
+            }
+        }
+    }
+
+    private fun applyFilter() {
+        val q = search.text.toString().trim().lowercase()
+        val hidden = Prefs.hidden(this)
+        val collator = Collator.getInstance()
+        val byName = compareBy<AppEntry, String>(collator) { it.label }
+
+        val list = if (q.isNotEmpty()) {
+            apps.filter { it.label.lowercase().contains(q) }
+                .sortedWith(compareBy<AppEntry> { !it.label.lowercase().startsWith(q) }.then(byName))
+        } else {
+            val visible = apps.filter { it.key !in hidden }
+            if (Prefs.sortByUsage(this)) {
+                visible.sortedWith(compareByDescending<AppEntry> { it.usageMs / 60_000 }.then(byName))
+            } else {
+                visible.sortedWith(byName)
+            }
+        }
+        adapter.submit(list)
+
+        sortToggle.text = if (Prefs.sortByUsage(this)) "↕ по времени" else "↕ А–Я"
+        summary.text = if (AppRepository.hasUsageAccess(this)) {
+            val total = formatUsage(apps.sumOf { it.usageMs })
+            if (total.isEmpty()) "сегодня · меньше минуты" else "сегодня · $total"
+        } else ""
+    }
+
+    private fun itemAt(listPos: Int): AppEntry? =
+        adapter.items.getOrNull(listPos - listView.headerViewsCount)
+
+    private fun launch(e: AppEntry) {
+        try {
+            launcherApps.startMainActivity(e.component, e.user, null, null)
+        } catch (x: Exception) {
+            toast("Не удалось открыть ${e.label}")
+        }
+    }
+
+    private fun appMenu(anchor: View, e: AppEntry) {
+        val hidden = Prefs.hidden(this)
+        PopupMenu(this, anchor, Gravity.END).apply {
+            menu.add(0, 1, 0, "О приложении")
+            menu.add(0, 2, 1, if (e.key in hidden) "Вернуть в список" else "Скрыть")
+            menu.add(0, 3, 2, "Удалить")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> try {
+                        launcherApps.startAppDetailsActivity(e.component, e.user, null, null)
+                    } catch (x: Exception) {
+                        toast("Не удалось открыть")
+                    }
+                    2 -> {
+                        val s = hidden.toMutableSet()
+                        if (!s.add(e.key)) s.remove(e.key)
+                        Prefs.setHidden(this@MainActivity, s)
+                        applyFilter()
+                    }
+                    3 -> safeStart(Intent(Intent.ACTION_DELETE, Uri.parse("package:${e.pkg}")))
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private inner class AppAdapter : BaseAdapter() {
+        var items: List<AppEntry> = emptyList()
+            private set
+
+        fun submit(list: List<AppEntry>) {
+            items = list
+            notifyDataSetChanged()
+        }
+
+        override fun getCount() = items.size
+        override fun getItem(position: Int): Any = items[position]
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(24), dp(11), dp(24), dp(11))
+                addView(label("", 22f).apply {
+                    isSingleLine = true
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(label("", 13f, Ui.DIM, Ui.REGULAR).apply {
+                    setPadding(dp(12), 0, 0, 0)
+                })
+            }
+            val e = items[position]
+            (row.getChildAt(0) as TextView).text = e.label
+            (row.getChildAt(1) as TextView).text =
+                if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+            return row
+        }
+    }
+
+    // ================= меню и разрешения =================
+
+    private fun mainMenu() {
+        val lockOn = Prefs.lockEnabled(this)
+        val items: List<Pair<String, () -> Unit>> = listOf(
+            "Добавить виджет" to { widgets.startAdd() },
+            "Виджеты: высота, порядок, удаление" to { widgets.manage() },
+            (if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") to { toggleLock() },
+            "Показать экран блокировки (предпросмотр)" to {
+                startActivity(Intent(this, LockScreenActivity::class.java))
+            },
+            "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн." to { lockDaysDialog() },
+            "Скрытые приложения" to { hiddenDialog() },
+            "Настройки телефона" to { safeStart(Intent(Settings.ACTION_SETTINGS)) },
+        )
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .show()
+    }
+
+    private fun toggleLock() {
+        val on = !Prefs.lockEnabled(this)
+        Prefs.setLockEnabled(this, on)
+        LockService.sync(this)
+        refreshSetup()
+        toast(if (on) "Экран блокировки включён" else "Экран блокировки выключен")
+    }
+
+    private fun lockDaysDialog() {
+        val opts = intArrayOf(7, 14, 30, 60, 90)
+        val cur = opts.indexOf(Prefs.lockDays(this))
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Сколько дней вперёд показывать")
+            .setSingleChoiceItems(opts.map { "$it дней" }.toTypedArray(), cur) { d, i ->
+                Prefs.setLockDays(this, opts[i]); d.dismiss()
+            }
+            .show()
+    }
+
+    private fun hiddenDialog() {
+        val hidden = Prefs.hidden(this).toMutableSet()
+        val entries = apps.filter { it.key in hidden }
+        if (entries.isEmpty()) {
+            toast("Скрытых нет. Скрыть — долгое нажатие на приложении")
+            return
+        }
+        val checked = BooleanArray(entries.size) { true }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Снимите галочку, чтобы вернуть")
+            .setMultiChoiceItems(entries.map { it.label }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Готово") { _, _ ->
+                entries.forEachIndexed { i, e -> if (!checked[i]) hidden.remove(e.key) }
+                Prefs.setHidden(this, hidden)
+                applyFilter()
+            }
+            .show()
+    }
+
+    private fun refreshSetup() {
+        setupBox.removeAllViews()
+        fun add(text: String, action: () -> Unit) {
+            setupBox.addView(label("→ $text", 14f, Ui.ACCENT, Ui.REGULAR).apply {
+                setPadding(0, dp(6), 0, dp(6))
+                setOnClickListener { action() }
+            })
+        }
+        if (!isDefaultHome()) add("Сделать лаунчером по умолчанию") { requestHome() }
+        if (!AppRepository.hasUsageAccess(this)) {
+            add("Разрешить доступ к статистике (время в приложениях)") {
+                safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            }
+        }
+        if (Prefs.lockEnabled(this)) {
+            if (!CalendarRepo.hasPermission(this)) {
+                add("Разрешить доступ к календарю") {
+                    requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL)
+                }
+            }
+            if (!Settings.canDrawOverlays(this)) {
+                add("Разрешить «Поверх других приложений» — для экрана блокировки") {
+                    safeStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            }
+        }
+        setupBox.visibility = if (setupBox.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    private fun isDefaultHome(): Boolean =
+        getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) ?: false
+
+    @Suppress("DEPRECATION")
+    private fun requestHome() {
+        val rm = getSystemService(RoleManager::class.java)
+        try {
+            startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), REQ_HOME)
+        } catch (e: Exception) {
+            safeStart(Intent(Settings.ACTION_HOME_SETTINGS))
+        }
+    }
+
+    private fun openCalendar() {
+        val b = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(b, System.currentTimeMillis())
+        safeStart(Intent(Intent.ACTION_VIEW, b.build()))
+    }
+
+    private fun hideKeyboard() {
+        getSystemService(InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(search.windowToken, 0)
+        search.clearFocus()
+    }
+}
