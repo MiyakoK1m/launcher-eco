@@ -10,7 +10,14 @@ import android.content.pm.LauncherApps
 import android.os.Bundle
 import android.util.SizeF
 import android.view.ViewGroup
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import java.text.Collator
 
 /** Хост виджетов: добавление, высота, порядок, удаление. */
@@ -32,24 +39,126 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
 
     // ---------- добавление ----------
 
-    fun startAdd() {
+    /**
+     * Одно окно для всех виджетов приложений:
+     * сначала добавленные (кнопка «−», тап по названию — высота и порядок),
+     * затем доступные (кнопка «+»). Сверху поиск.
+     */
+    fun openManager() {
         val pm = act.packageManager
         val la = act.getSystemService(LauncherApps::class.java)
-        val providers = la.profiles.flatMap { mgr.getInstalledProvidersForProfile(it) }
-        if (providers.isEmpty()) { act.toast("Виджеты не найдены"); return }
-        val labeled = providers.map { info ->
-            val app = try {
-                @Suppress("DEPRECATION")
-                pm.getApplicationLabel(pm.getApplicationInfo(info.provider.packageName, 0)).toString()
-            } catch (e: Exception) {
-                info.provider.packageName
-            }
-            Pair("$app — ${info.loadLabel(pm)}", info)
-        }.sortedWith(compareBy<Pair<String, AppWidgetProviderInfo>, String>(Collator.getInstance()) { it.first })
+        val collator = Collator.getInstance()
 
-        AlertDialog.Builder(act, Ui.DIALOG)
-            .setTitle("Добавить виджет")
-            .setItems(labeled.map { it.first }.toTypedArray()) { _, i -> bind(labeled[i].second) }
+        fun appLabel(pkg: String) = try {
+            @Suppress("DEPRECATION")
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (e: Exception) { pkg }
+
+        val providers = la.profiles.flatMap { mgr.getInstalledProvidersForProfile(it) }
+        var dialog: AlertDialog? = null
+        var query = ""
+
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(act.dp(16), act.dp(8), act.dp(16), 0)
+        }
+        val search = EditText(act).apply {
+            hint = "поиск виджета"
+            setHintTextColor(Ui.DIM)
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            isSingleLine = true
+            background = GradientDrawable().apply { setColor(Ui.FIELD); cornerRadius = act.dp(20).toFloat() }
+            setPadding(act.dp(16), act.dp(10), act.dp(16), act.dp(10))
+        }
+        box.addView(search)
+        val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(act).apply { addView(list) }
+        box.addView(scroll, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, (act.resources.displayMetrics.heightPixels * 0.55).toInt()
+        ))
+
+        fun section(title: String) {
+            list.addView(act.label(title, 12f, Ui.DIM, Ui.MEDIUM).apply {
+                isAllCaps = true; letterSpacing = 0.08f
+                setPadding(act.dp(4), act.dp(16), 0, act.dp(4))
+            })
+        }
+
+        fun row(title: String, sub: String, sign: String, onSign: () -> Unit, onTitle: (() -> Unit)?) {
+            val r = LinearLayout(act).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(act.dp(4), act.dp(8), 0, act.dp(8))
+            }
+            val col = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL
+                if (onTitle != null) setOnClickListener { onTitle() }
+            }
+            col.addView(act.label(title, 16f, Color.WHITE, Ui.REGULAR))
+            col.addView(act.label(sub, 12f, Ui.DIM, Ui.REGULAR))
+            r.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            r.addView(act.label(sign, 22f, if (sign == "+") Color.WHITE else Ui.ACCENT, Ui.LIGHT).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setStroke(act.dp(1), if (sign == "+") Ui.DIM else Ui.ACCENT)
+                }
+                setOnClickListener { onSign() }
+            }, LinearLayout.LayoutParams(act.dp(38), act.dp(38)).apply { marginStart = act.dp(12) })
+            list.addView(r)
+        }
+
+        fun render() {
+            list.removeAllViews()
+            val q = query.lowercase()
+            fun match(vararg t: String) = q.isEmpty() || t.any { it.lowercase().contains(q) }
+
+            val addedIds = Prefs.widgetIds(act)
+            val addedProviders = HashSet<String>()
+            val added = addedIds.mapNotNull { id ->
+                val info = mgr.getAppWidgetInfo(id) ?: return@mapNotNull null
+                addedProviders += info.provider.flattenToString()
+                Triple(id, info.loadLabel(pm), appLabel(info.provider.packageName))
+            }.filter { match(it.second, it.third) }
+
+            if (added.isNotEmpty()) {
+                section("На главном экране")
+                for ((id, name, app) in added) {
+                    row(name, "$app · тап — высота и порядок", "−",
+                        onSign = { remove(id); render() },
+                        onTitle = { dialog?.dismiss(); actions(id) })
+                }
+            }
+
+            val available = providers
+                .filter { it.provider.flattenToString() !in addedProviders }
+                .map { Triple(it, it.loadLabel(pm), appLabel(it.provider.packageName)) }
+                .filter { match(it.second, it.third) }
+                .sortedWith(compareBy<Triple<AppWidgetProviderInfo, String, String>, String>(collator) { it.third }
+                    .thenBy { it.second })
+            if (available.isNotEmpty()) {
+                section("Можно добавить")
+                for ((info, name, app) in available) {
+                    row(name, app, "+", onSign = { dialog?.dismiss(); bind(info) }, onTitle = null)
+                }
+            }
+            if (added.isEmpty() && available.isEmpty()) {
+                list.addView(act.label("Ничего не найдено", 14f, Ui.DIM).apply { setPadding(act.dp(4), act.dp(16), 0, 0) })
+            }
+        }
+
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { query = s?.toString()?.trim().orEmpty(); render() }
+        })
+        render()
+
+        dialog = AlertDialog.Builder(act, Ui.DIALOG)
+            .setTitle("Виджеты")
+            .setView(box)
+            .setPositiveButton("Готово", null)
             .show()
     }
 
@@ -141,26 +250,16 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
 
     // ---------- управление ----------
 
-    fun manage() {
-        val ids = Prefs.widgetIds(act)
-        if (ids.isEmpty()) { act.toast("Виджетов пока нет"); return }
-        val pm = act.packageManager
-        val names = ids.map { mgr.getAppWidgetInfo(it)?.loadLabel(pm) ?: "виджет" }.toTypedArray()
-        AlertDialog.Builder(act, Ui.DIALOG)
-            .setTitle("Виджеты")
-            .setItems(names) { _, i -> actions(ids[i]) }
-            .show()
-    }
-
     private fun actions(id: Int) {
-        val opts = arrayOf("Выше (+40 dp)", "Ниже (−40 dp)", "Переместить вверх", "Удалить")
+        val opts = arrayOf("Выше (+40 dp)", "Ниже (−40 dp)", "Переместить вверх", "Удалить", "← К списку виджетов")
         AlertDialog.Builder(act, Ui.DIALOG)
             .setItems(opts) { _, w ->
                 when (w) {
                     0 -> { resize(id, 40); actions(id) }
                     1 -> { resize(id, -40); actions(id) }
                     2 -> moveUp(id)
-                    3 -> remove(id)
+                    3 -> { remove(id); openManager() }
+                    4 -> openManager()
                 }
             }
             .show()

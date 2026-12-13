@@ -417,8 +417,7 @@ class MainActivity : Activity() {
         val lockOn = Prefs.lockEnabled(this)
         val items: List<Pair<String, () -> Unit>> = listOf(
             "Мини-виджеты (Claude, погода, события…)" to { mini.configure() },
-            "Добавить виджет приложения" to { widgets.startAdd() },
-            "Виджеты: высота, порядок, удаление" to { widgets.manage() },
+            "Виджеты приложений" to { widgets.openManager() },
             (if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") to { toggleLock() },
             "Показать экран блокировки (предпросмотр)" to {
                 startActivity(Intent(this, LockScreenActivity::class.java))
