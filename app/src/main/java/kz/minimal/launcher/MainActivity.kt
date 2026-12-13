@@ -238,7 +238,6 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(4), dp(16), dp(4))
-            setOnLongClickListener { mainMenu(); true }
         }
 
         val clockRow = LinearLayout(this).apply {
@@ -250,14 +249,12 @@ class MainActivity : Activity() {
             textSize = 64f; setTextColor(Color.WHITE); typeface = Ui.THIN
             setPadding(dp(8), 0, 0, 0)
             setOnClickListener { safeStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
-            setOnLongClickListener { mainMenu(); true }
         }
         val date = TextClock(this).apply {
             format24Hour = "EEEE, d MMMM"; format12Hour = "EEEE, d MMMM"
             textSize = 16f; setTextColor(Ui.DIM); typeface = Ui.LIGHT
             setPadding(dp(8), 0, 0, 0)
             setOnClickListener { openCalendar() }
-            setOnLongClickListener { mainMenu(); true }
         }
 
         setupBox = LinearLayout(this).apply {
@@ -288,7 +285,18 @@ class MainActivity : Activity() {
         row.addView(sortToggle)
 
         clockRow.addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
-        clockRow.addView(mini.claudeBox)
+        // Справа от часов: лимиты Claude, под ними шестерёнка — меню настроек.
+        val rightCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+        }
+        rightCol.addView(mini.claudeBox)
+        rightCol.addView(GearIcon(this).apply {
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = "Настройки"
+            setOnClickListener { mainMenu() }
+        }, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(-2) })
+        clockRow.addView(rightCol)
         box.addView(mini.status.view)
         box.addView(clockRow.apply { setPadding(0, dp(18), 0, 0) })
         box.addView(date)
