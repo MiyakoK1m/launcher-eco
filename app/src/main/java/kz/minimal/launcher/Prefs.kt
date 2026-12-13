@@ -35,17 +35,20 @@ object Prefs {
     fun miniOrder(c: Context): List<MiniType> {
         val saved = (p(c).getString("mini_order", "") ?: "").split(",")
             .mapNotNull { n -> MiniType.values().firstOrNull { it.name == n } }
-        val all = (saved + MiniType.values()).distinct().filter { it != MiniType.CLAUDE }
-        return listOf(MiniType.CLAUDE) + all
+        val fixed = listOf(MiniType.CLAUDE, MiniType.STATUS)
+        val all = (saved + MiniType.values()).distinct().filter { it !in fixed }
+        return fixed + all
     }
     fun setMiniOrder(c: Context, l: List<MiniType>) =
         p(c).edit().putString("mini_order", l.joinToString(",") { it.name }).apply()
     fun miniEnabled(c: Context): Set<MiniType> {
         val s = p(c).getStringSet("mini_on", null) ?: return MiniType.values().toSet()
-        return MiniType.values().filter { it.name in s }.toSet()
+        val on = MiniType.values().filter { it.name in s }.toMutableSet()
+        if ("_status_seen" !in s) on += MiniType.STATUS      // новый виджет включён по умолчанию
+        return on
     }
     fun setMiniEnabled(c: Context, s: Set<MiniType>) =
-        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet()).apply()
+        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_seen").apply()
 
     // Кэш погоды
     fun weatherText(c: Context) = p(c).getString("w_text", "") ?: ""
@@ -71,6 +74,10 @@ object Prefs {
 
     fun blockPeriodWeek(c: Context) = p(c).getBoolean("block_week", false)
     fun setBlockPeriodWeek(c: Context, v: Boolean) = p(c).edit().putBoolean("block_week", v).apply()
+
+    // Системная строка сверху
+    fun hideStatusBar(c: Context) = p(c).getBoolean("hide_status", true)
+    fun setHideStatusBar(c: Context, v: Boolean) = p(c).edit().putBoolean("hide_status", v).apply()
 
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)

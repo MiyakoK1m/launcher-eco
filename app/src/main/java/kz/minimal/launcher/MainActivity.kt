@@ -143,8 +143,23 @@ class MainActivity : Activity() {
         try { widgets.host.startListening() } catch (_: Exception) {}
     }
 
+    private val statusTicker = object : Runnable {
+        override fun run() {
+            mini.refreshStatus()
+            main.postDelayed(this, 5_000)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applyStatusBarPref()
+    }
+
     override fun onResume() {
         super.onResume()
+        applyStatusBarPref()
+        main.removeCallbacks(statusTicker)
+        main.post(statusTicker)
         reload()
         refreshSetup()
         LockService.sync(this)
@@ -157,6 +172,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         main.removeCallbacks(ticker)
+        main.removeCallbacks(statusTicker)
     }
 
     override fun onStop() {
@@ -206,7 +222,7 @@ class MainActivity : Activity() {
     private fun buildHeader(): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(28), dp(16), dp(4))
+            setPadding(dp(16), dp(4), dp(16), dp(4))
             setOnLongClickListener { mainMenu(); true }
         }
 
@@ -258,7 +274,8 @@ class MainActivity : Activity() {
 
         clockRow.addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
         clockRow.addView(mini.claudeBox)
-        box.addView(clockRow)
+        box.addView(mini.status.view)
+        box.addView(clockRow.apply { setPadding(0, dp(18), 0, 0) })
         box.addView(date)
         box.addView(mini.lines)
         box.addView(setupBox)
@@ -409,6 +426,10 @@ class MainActivity : Activity() {
             "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн." to { lockDaysDialog() },
             "Скрытые приложения" to { hiddenDialog() },
             "Проверить обновления (версия ${Updater.currentVersion(this)})" to { checkUpdate(silent = false) },
+            (if (Prefs.hideStatusBar(this)) "Показать системную строку сверху" else "Скрыть системную строку сверху") to {
+                Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
+                applyStatusBarPref()
+            },
             "Настройки телефона" to { safeStart(Intent(Settings.ACTION_SETTINGS)) },
         )
         AlertDialog.Builder(this, Ui.DIALOG)

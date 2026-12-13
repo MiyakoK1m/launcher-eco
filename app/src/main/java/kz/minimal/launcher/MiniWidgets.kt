@@ -36,6 +36,7 @@ import kotlin.math.roundToInt
  */
 enum class MiniType(val title: String, val short: String) {
     CLAUDE("Лимиты Claude (рядом с часами)", "claude"),
+    STATUS("Статус: сигнал, Wi-Fi, звук, заряд (сверху)", "статус"),
     EVENT("Ближайшее событие", "дальше"),
     WEATHER("Погода", "погода"),
     BATTERY("Батарея и шаги", "заряд"),
@@ -232,7 +233,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
         io.execute {
             val values = LinkedHashMap<MiniType, String>()
             for (t in order) {
-                if (t == MiniType.CLAUDE || t !in enabled) continue
+                if (t == MiniType.CLAUDE || t == MiniType.STATUS || t !in enabled) continue
                 values[t] = try { compute(t, apps, force) } catch (_: Exception) { "—" }
             }
             val status = if (needClaude && req != null) ClaudeUsage.refresh(act, req) else null
@@ -242,6 +243,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 if (status != null) Prefs.setClaudeStatus(act, status.name)
                 renderLines(values)
                 renderClaude(claudeOn)
+                refreshStatus()
             }
         }
     }
@@ -253,8 +255,13 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
         MiniType.WEATHER -> MiniData.weather(act, force)
         MiniType.BATTERY -> MiniData.battery(act)
         MiniType.SCREEN -> MiniData.screen(act, apps)
-        MiniType.CLAUDE -> ""
+        MiniType.CLAUDE, MiniType.STATUS -> ""
     }
+
+    /** Строка статуса сверху — дёшево, обновляется на главном потоке каждые несколько секунд. */
+    val status = StatusRow(act)
+
+    fun refreshStatus() = status.render(MiniType.STATUS in Prefs.miniEnabled(act))
 
     // ---------- строки ----------
 
@@ -305,7 +312,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 if (wellbeing != null) act.safeStart(wellbeing)
                 else act.safeStart(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
-            MiniType.CLAUDE -> {}
+            MiniType.CLAUDE, MiniType.STATUS -> {}
         }
     }
 
@@ -394,7 +401,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
         val en = Prefs.miniEnabled(act).toMutableSet()
         val on = t in en
         val opts = mutableListOf(if (on) "Скрыть" else "Показать")
-        if (t != MiniType.CLAUDE) opts += "Выше"
+        if (t != MiniType.CLAUDE && t != MiniType.STATUS) opts += "Выше"
         AlertDialog.Builder(act, Ui.DIALOG)
             .setTitle(t.title)
             .setItems(opts.toTypedArray()) { _, i ->
@@ -404,7 +411,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 } else {
                     val order = Prefs.miniOrder(act).toMutableList()
                     val idx = order.indexOf(t)
-                    if (idx > 1) { order.removeAt(idx); order.add(idx - 1, t) }   // 0 — всегда Claude
+                    if (idx > 2) { order.removeAt(idx); order.add(idx - 1, t) }   // 0 и 1 — Claude и статус
                     Prefs.setMiniOrder(act, order)
                 }
                 onChanged()
