@@ -18,7 +18,9 @@ android {
     }
 
     // Постоянный ключ подписи: без него каждую сборку пришлось бы ставить заново.
+    // Ключ лежит в репозитории (signing/release.jks); секрет SIGNING_KEY в GitHub, если задан, важнее.
     val keystore = System.getenv("SIGNING_KEYSTORE")
+        ?: rootProject.file("signing/release.jks").takeIf { it.exists() }?.absolutePath
     signingConfigs {
         create("stable") {
             if (keystore != null) {

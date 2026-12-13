@@ -22,12 +22,10 @@ jobs:
         env:
           KEY: ${{ secrets.SIGNING_KEY }}
         run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::Нет секрета SIGNING_KEY. Добавьте его: Settings → Secrets and variables → Actions (см. README)."
-            exit 1
+          if [ -n "$KEY" ]; then
+            echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
           fi
-          echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - name: Сборка
         run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
