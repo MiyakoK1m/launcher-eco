@@ -606,11 +606,6 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), REQ_CAL)
             }
         }
-        if (MiniType.STATUS in Prefs.miniEnabled(this) && StatusData.isDualSim(this) && !StatusData.canReadSims(this)) {
-            add("Разрешить «Телефон» — для сигнала двух SIM в статусе") {
-                requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), StatusRow.REQ_PHONE)
-            }
-        }
         if (Prefs.lockEnabled(this) || MiniType.EVENT in Prefs.miniEnabled(this)) {
             if (!CalendarRepo.hasPermission(this)) {
                 add("Разрешить доступ к календарю") {

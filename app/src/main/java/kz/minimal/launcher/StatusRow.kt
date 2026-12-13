@@ -290,12 +290,6 @@ class StatusRow(private val act: Activity) {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
         setPadding(act.dp(8), act.dp(6), act.dp(8), act.dp(2))
-        setOnClickListener {
-            if (StatusData.isDualSim(act) && !StatusData.canReadSims(act)) {
-                act.toast("Разрешите «Телефон», чтобы видеть сигнал обеих SIM")
-                act.requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), REQ_PHONE)
-            }
-        }
     }
 
     fun render(enabled: Boolean) {
@@ -321,12 +315,10 @@ class StatusRow(private val act: Activity) {
         when {
             s.airplane -> text("✈")
             s.noSim -> text("нет SIM")
-            else -> s.sims.forEachIndexed { i, sim ->
-                val box = group(gapAfter = if (i == s.sims.lastIndex) 12 else 7)
-                if (sim.slot > 0) box.addView(act.label(sim.slot.toString(), 9f, 0xFFEDEDED.toInt(), Ui.MEDIUM).apply {
-                    setPadding(0, 0, act.dp(2), act.dp(5))
-                })
-                box.addView(SignalBars(act).apply { level = sim.level },
+            else -> {
+                // Две SIM показываем одним индикатором: берём лучший сигнал из них.
+                val level = s.sims.maxOfOrNull { it.level } ?: 0
+                group(12).addView(SignalBars(act).apply { this.level = level },
                     LinearLayout.LayoutParams(act.dp(14), act.dp(13)))
             }
         }
