@@ -36,6 +36,7 @@ class LockService : Service() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            StepTracker.sample(context)                     // снимок шагов для мини-виджета
             if (!Prefs.lockEnabled(context)) return
             if (!Settings.canDrawOverlays(context)) return    // без этого Android не даст открыть экран из фона
             val am = getSystemService(AudioManager::class.java)

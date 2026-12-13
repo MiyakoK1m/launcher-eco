@@ -30,4 +30,43 @@ object Prefs {
     fun setLockEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("lock", v).apply()
     fun lockDays(c: Context) = p(c).getInt("lock_days", 30)
     fun setLockDays(c: Context, v: Int) = p(c).edit().putInt("lock_days", v).apply()
+
+    // Мини-виджеты: порядок и какие включены (Claude всегда первый — он рядом с часами)
+    fun miniOrder(c: Context): List<MiniType> {
+        val saved = (p(c).getString("mini_order", "") ?: "").split(",")
+            .mapNotNull { n -> MiniType.values().firstOrNull { it.name == n } }
+        val all = (saved + MiniType.values()).distinct().filter { it != MiniType.CLAUDE }
+        return listOf(MiniType.CLAUDE) + all
+    }
+    fun setMiniOrder(c: Context, l: List<MiniType>) =
+        p(c).edit().putString("mini_order", l.joinToString(",") { it.name }).apply()
+    fun miniEnabled(c: Context): Set<MiniType> {
+        val s = p(c).getStringSet("mini_on", null) ?: return MiniType.values().toSet()
+        return MiniType.values().filter { it.name in s }.toSet()
+    }
+    fun setMiniEnabled(c: Context, s: Set<MiniType>) =
+        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet()).apply()
+
+    // Кэш погоды
+    fun weatherText(c: Context) = p(c).getString("w_text", "") ?: ""
+    fun weatherAt(c: Context) = p(c).getLong("w_at", 0L)
+    fun setWeather(c: Context, text: String, at: Long) =
+        p(c).edit().putString("w_text", text).putLong("w_at", at).apply()
+
+    // Claude
+    fun claudeOrg(c: Context) = p(c).getString("cl_org", "") ?: ""
+    fun setClaudeOrg(c: Context, v: String) = p(c).edit().putString("cl_org", v).apply()
+    fun claudeCache(c: Context) = p(c).getString("cl_cache", "") ?: ""
+    fun setClaudeCache(c: Context, v: String) = p(c).edit().putString("cl_cache", v).apply()
+    fun claudeStatus(c: Context) = p(c).getString("cl_status", "") ?: ""
+    fun setClaudeStatus(c: Context, v: String) = p(c).edit().putString("cl_status", v).apply()
+
+    // Шаги
+    fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
+    fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)
+    fun stepLast(c: Context) = p(c).getLong("st_last", 0L)
+    fun stepLastDay(c: Context) = p(c).getLong("st_last_day", 0L)
+    fun setSteps(c: Context, base: Long, baseDay: Long, last: Long, lastDay: Long) =
+        p(c).edit().putLong("st_base", base).putLong("st_base_day", baseDay)
+            .putLong("st_last", last).putLong("st_last_day", lastDay).apply()
 }

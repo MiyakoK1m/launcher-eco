@@ -51,6 +51,13 @@ class MainActivity : Activity() {
     private lateinit var sortToggle: TextView
     private lateinit var widgets: WidgetController
     private lateinit var launcherApps: LauncherApps
+    private lateinit var mini: MiniPanel
+    private val ticker = object : Runnable {
+        override fun run() {
+            mini.refresh(apps)
+            main.postDelayed(this, 60_000)
+        }
+    }
 
     private val adapter = AppAdapter()
     private var apps: List<AppEntry> = emptyList()
@@ -70,6 +77,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         launcherApps = getSystemService(LauncherApps::class.java)
+        mini = MiniPanel(this) { mini.refresh(apps, force = true) }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -137,6 +145,14 @@ class MainActivity : Activity() {
         reload()
         refreshSetup()
         LockService.sync(this)
+        StepTracker.sample(this)
+        main.removeCallbacks(ticker)
+        main.postDelayed(ticker, 60_000)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        main.removeCallbacks(ticker)
     }
 
     override fun onStop() {
@@ -147,6 +163,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         launcherApps.unregisterCallback(pkgCallback)
+        main.removeCallbacks(ticker)
+        mini.shutdown()
         io.shutdown()
         super.onDestroy()
     }
@@ -170,11 +188,13 @@ class MainActivity : Activity() {
             super.onActivityResult(requestCode, resultCode, data)
         }
         refreshSetup()
+        if (requestCode == MiniPanel.REQ_CLAUDE) mini.refresh(apps, force = true)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         refreshSetup()
+        StepTracker.sample(this) { mini.refresh(apps, force = true) }
     }
 
     // ================= шапка =================
@@ -186,6 +206,10 @@ class MainActivity : Activity() {
             setOnLongClickListener { mainMenu(); true }
         }
 
+        val clockRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+        }
         val clock = TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "h:mm"
             textSize = 64f; setTextColor(Color.WHITE); typeface = Ui.THIN
@@ -223,8 +247,11 @@ class MainActivity : Activity() {
         row.addView(summary, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(sortToggle)
 
-        box.addView(clock)
+        clockRow.addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
+        clockRow.addView(mini.claudeBox)
+        box.addView(clockRow)
         box.addView(date)
+        box.addView(mini.lines)
         box.addView(setupBox)
         box.addView(widgetBox)
         box.addView(row)
@@ -240,6 +267,7 @@ class MainActivity : Activity() {
                 if (isDestroyed) return@post
                 apps = list
                 applyFilter()
+                mini.refresh(apps)
             }
         }
     }
@@ -347,7 +375,8 @@ class MainActivity : Activity() {
     private fun mainMenu() {
         val lockOn = Prefs.lockEnabled(this)
         val items: List<Pair<String, () -> Unit>> = listOf(
-            "Добавить виджет" to { widgets.startAdd() },
+            "Мини-виджеты (Claude, погода, события…)" to { mini.configure() },
+            "Добавить виджет приложения" to { widgets.startAdd() },
             "Виджеты: высота, порядок, удаление" to { widgets.manage() },
             (if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") to { toggleLock() },
             "Показать экран блокировки (предпросмотр)" to {
@@ -414,13 +443,20 @@ class MainActivity : Activity() {
                 safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
         }
-        if (Prefs.lockEnabled(this)) {
+        if (MiniType.BATTERY in Prefs.miniEnabled(this) &&
+            StepTracker.available(this) && !StepTracker.hasPermission(this)
+        ) {
+            add("Разрешить «Физическая активность» — для шагов") {
+                requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), REQ_CAL)
+            }
+        }
+        if (Prefs.lockEnabled(this) || MiniType.EVENT in Prefs.miniEnabled(this)) {
             if (!CalendarRepo.hasPermission(this)) {
                 add("Разрешить доступ к календарю") {
                     requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL)
                 }
             }
-            if (!Settings.canDrawOverlays(this)) {
+            if (Prefs.lockEnabled(this) && !Settings.canDrawOverlays(this)) {
                 add("Разрешить «Поверх других приложений» — для экрана блокировки") {
                     safeStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 }
