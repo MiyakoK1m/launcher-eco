@@ -32,6 +32,9 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
     val host = AppWidgetHost(act.applicationContext, HOST_ID)
     private val mgr = AppWidgetManager.getInstance(act)
 
+    /** Перерисовать открытое окно «Виджеты» (если оно открыто). */
+    private var onChanged: (() -> Unit)? = null
+
     fun restore() {
         box.removeAllViews()
         for (id in Prefs.widgetIds(act)) addView(id)
@@ -140,7 +143,7 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
             if (available.isNotEmpty()) {
                 section("Можно добавить")
                 for ((info, name, app) in available) {
-                    row(name, app, "+", onSign = { dialog?.dismiss(); bind(info) }, onTitle = null)
+                    row(name, app, "+", onSign = { bind(info) }, onTitle = null)
                 }
             }
             if (added.isEmpty() && available.isEmpty()) {
@@ -154,11 +157,13 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
             override fun afterTextChanged(s: Editable?) { query = s?.toString()?.trim().orEmpty(); render() }
         })
         render()
+        onChanged = { render() }
 
         dialog = AlertDialog.Builder(act, Ui.DIALOG)
             .setTitle("Виджеты")
             .setView(box)
             .setPositiveButton("Готово", null)
+            .setOnDismissListener { onChanged = null }
             .show()
     }
 
@@ -212,11 +217,14 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
         Prefs.setPendingWidget(act, -1)
         Prefs.setWidgetIds(act, Prefs.widgetIds(act) + id)
         addView(id)
+        mgr.getAppWidgetInfo(id)?.let { act.toast("Добавлено: ${it.loadLabel(act.packageManager)}") }
+        onChanged?.invoke()
     }
 
     private fun cancel(id: Int) {
         Prefs.setPendingWidget(act, -1)
         host.deleteAppWidgetId(id)
+        onChanged?.invoke()
     }
 
     // ---------- отображение ----------

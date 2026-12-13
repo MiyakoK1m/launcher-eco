@@ -34,6 +34,16 @@ import android.widget.TextView
 import java.text.Collator
 import java.util.concurrent.Executors
 
+/** Пункт меню, который можно вынести в список со звёздочкой. */
+class MenuAction(val id: String, val title: String, val run: () -> Unit)
+
+/** Строки списка: приложение, пункт меню (*) или отступ после избранного. */
+sealed class Row {
+    class App(val e: AppEntry, val fav: Boolean) : Row()
+    class Action(val a: MenuAction) : Row()
+    object Gap : Row()
+}
+
 class MainActivity : Activity() {
 
     companion object {
@@ -96,9 +106,13 @@ class MainActivity : Activity() {
             overScrollMode = View.OVER_SCROLL_NEVER
             addHeaderView(buildHeader(), null, false)
             adapter = this@MainActivity.adapter
-            setOnItemClickListener { _, _, pos, _ -> itemAt(pos)?.let { launch(it) } }
+            setOnItemClickListener { _, _, pos, _ -> itemAt(pos)?.let { open(it) } }
             setOnItemLongClickListener { _, v, pos, _ ->
-                itemAt(pos)?.let { appMenu(v, it) }
+                when (val r = itemAt(pos)) {
+                    is Row.App -> appMenu(v, r.e)
+                    is Row.Action -> actionMenu(v, r.a)
+                    else -> {}
+                }
                 true
             }
         }
@@ -121,7 +135,7 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) = applyFilter()
             })
             setOnEditorActionListener { _, _, _ ->
-                adapter.items.firstOrNull()?.let { launch(it) }
+                adapter.items.firstOrNull { it !is Row.Gap }?.let { open(it) }
                 true
             }
         }
@@ -304,19 +318,27 @@ class MainActivity : Activity() {
         val collator = Collator.getInstance()
         val byName = compareBy<AppEntry, String>(collator) { it.label }
 
-        val list = if (q.isNotEmpty()) {
+        val favApps = Prefs.favApps(this)
+        val sortApps: (List<AppEntry>) -> List<AppEntry> = { l ->
+            if (Prefs.sortByUsage(this)) l.sortedWith(compareByDescending<AppEntry> { it.usageMs / 60_000 }.then(byName))
+            else l.sortedWith(byName)
+        }
+        val rows = ArrayList<Row>()
+        if (q.isNotEmpty()) {
+            actions().filter { it.title.lowercase().contains(q) }.forEach { rows += Row.Action(it) }
             apps.filter { it.label.lowercase().contains(q) }
                 .sortedWith(compareBy<AppEntry> { !it.label.lowercase().startsWith(q) }.then(byName))
+                .forEach { rows += Row.App(it, it.key in favApps) }
         } else {
             val visible = apps.filter { it.key !in hidden }
-            if (Prefs.sortByUsage(this)) {
-                visible.sortedWith(compareByDescending<AppEntry> { it.usageMs / 60_000 }.then(byName))
-            } else {
-                visible.sortedWith(byName)
-            }
+            sortApps(visible.filter { it.key in favApps }).forEach { rows += Row.App(it, true) }
+            val byId = actions().associateBy { it.id }
+            Prefs.favActions(this).mapNotNull { byId[it] }.forEach { rows += Row.Action(it) }
+            if (rows.isNotEmpty()) rows += Row.Gap
+            sortApps(visible.filter { it.key !in favApps }).forEach { rows += Row.App(it, false) }
         }
         blocks = Blocker.active(this)
-        adapter.submit(list)
+        adapter.submit(rows)
 
         sortToggle.text = if (Prefs.sortByUsage(this)) "↕ по времени" else "↕ А–Я"
         summary.text = if (AppRepository.hasUsageAccess(this)) {
@@ -325,8 +347,16 @@ class MainActivity : Activity() {
         } else ""
     }
 
-    private fun itemAt(listPos: Int): AppEntry? =
+    private fun itemAt(listPos: Int): Row? =
         adapter.items.getOrNull(listPos - listView.headerViewsCount)
+
+    private fun open(r: Row) {
+        when (r) {
+            is Row.App -> launch(r.e)
+            is Row.Action -> r.a.run()
+            else -> {}
+        }
+    }
 
     private fun launch(e: AppEntry) {
         if (!e.otherProfile && blocks.containsKey(e.pkg) && Blocker.blockOf(this, e.pkg) != null) {
@@ -346,6 +376,8 @@ class MainActivity : Activity() {
             menu.add(0, 1, 0, "О приложении")
             menu.add(0, 2, 1, if (e.key in hidden) "Вернуть в список" else "Скрыть")
             menu.add(0, 3, 2, "Удалить")
+            val favs = Prefs.favApps(this@MainActivity)
+            menu.add(0, 4, 3, if (e.key in favs) "Убрать из избранного *" else "В избранное *")
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> try {
@@ -360,6 +392,12 @@ class MainActivity : Activity() {
                         applyFilter()
                     }
                     3 -> safeStart(Intent(Intent.ACTION_DELETE, Uri.parse("package:${e.pkg}")))
+                    4 -> {
+                        val f = favs.toMutableSet()
+                        if (!f.add(e.key)) f.remove(e.key)
+                        Prefs.setFavApps(this@MainActivity, f)
+                        applyFilter()
+                    }
                 }
                 true
             }
@@ -368,10 +406,10 @@ class MainActivity : Activity() {
     }
 
     private inner class AppAdapter : BaseAdapter() {
-        var items: List<AppEntry> = emptyList()
+        var items: List<Row> = emptyList()
             private set
 
-        fun submit(list: List<AppEntry>) {
+        fun submit(list: List<Row>) {
             items = list
             notifyDataSetChanged()
         }
@@ -379,12 +417,22 @@ class MainActivity : Activity() {
         override fun getCount() = items.size
         override fun getItem(position: Int): Any = items[position]
         override fun getItemId(position: Int) = position.toLong()
+        override fun getViewTypeCount() = 2
+        override fun getItemViewType(position: Int) = if (items[position] is Row.Gap) 1 else 0
+        override fun isEnabled(position: Int) = items[position] !is Row.Gap
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            val item = items[position]
+            if (item is Row.Gap) {
+                return convertView ?: View(this@MainActivity).apply {
+                    layoutParams = android.widget.AbsListView.LayoutParams(MATCH, dp(18))
+                }
+            }
             val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(24), dp(11), dp(24), dp(11))
+                addView(label("*", 22f, Ui.ACCENT, Ui.LIGHT), LinearLayout.LayoutParams(dp(22), WRAP))
                 addView(label("", 22f).apply {
                     isSingleLine = true
                     ellipsize = android.text.TextUtils.TruncateAt.END
@@ -393,19 +441,35 @@ class MainActivity : Activity() {
                     setPadding(dp(12), 0, 0, 0)
                 })
             }
-            val e = items[position]
-            val name = row.getChildAt(0) as TextView
-            val right = row.getChildAt(1) as TextView
-            name.text = e.label
-            val b = if (e.otherProfile) null else blocks[e.pkg]
-            if (b != null) {
-                name.alpha = 0.35f
-                right.setTextColor(Ui.ACCENT)
-                right.text = "🔒 " + formatUsage(Blocker.remaining(this@MainActivity, b)).ifEmpty { "<1 м" }
-            } else {
-                name.alpha = 1f
-                right.setTextColor(Ui.DIM)
-                right.text = if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+            val star = row.getChildAt(0) as TextView
+            val name = row.getChildAt(1) as TextView
+            val right = row.getChildAt(2) as TextView
+
+            when (item) {
+                is Row.Action -> {
+                    star.visibility = View.VISIBLE
+                    name.text = item.a.title
+                    name.alpha = 1f
+                    name.setTextColor(Ui.DIM)
+                    right.text = ""
+                }
+                is Row.App -> {
+                    val e = item.e
+                    star.visibility = if (item.fav) View.VISIBLE else View.GONE
+                    name.text = e.label
+                    name.setTextColor(Color.WHITE)
+                    val b = if (e.otherProfile) null else blocks[e.pkg]
+                    if (b != null) {
+                        name.alpha = 0.35f
+                        right.setTextColor(Ui.ACCENT)
+                        right.text = "🔒 " + formatUsage(Blocker.remaining(this@MainActivity, b)).ifEmpty { "<1 м" }
+                    } else {
+                        name.alpha = 1f
+                        right.setTextColor(Ui.DIM)
+                        right.text = if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+                    }
+                }
+                else -> {}
             }
             return row
         }
@@ -413,26 +477,71 @@ class MainActivity : Activity() {
 
     // ================= меню и разрешения =================
 
-    private fun mainMenu() {
+    /** Все пункты меню. Любой можно вынести в список со звёздочкой. */
+    private fun actions(): List<MenuAction> {
         val lockOn = Prefs.lockEnabled(this)
-        val items: List<Pair<String, () -> Unit>> = listOf(
-            "Мини-виджеты (Claude, погода, события…)" to { mini.configure() },
-            "Виджеты приложений" to { widgets.openManager() },
-            (if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") to { toggleLock() },
-            "Показать экран блокировки (предпросмотр)" to {
+        return listOf(
+            MenuAction("menu", "Меню") { mainMenu() },
+            MenuAction("block", "Блокировка приложений") { startBlockFlow() },
+            MenuAction("widgets", "Виджеты приложений") { widgets.openManager() },
+            MenuAction("mini", "Мини-виджеты") { mini.configure() },
+            MenuAction("lock", if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") { toggleLock() },
+            MenuAction("lockpreview", "Экран блокировки — предпросмотр") {
                 startActivity(Intent(this, LockScreenActivity::class.java))
             },
-            "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн." to { lockDaysDialog() },
-            "Скрытые приложения" to { hiddenDialog() },
-            "Проверить обновления (версия ${Updater.currentVersion(this)})" to { checkUpdate(silent = false) },
-            (if (Prefs.hideStatusBar(this)) "Показать системную строку сверху" else "Скрыть системную строку сверху") to {
+            MenuAction("lockdays", "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
+            MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
+            MenuAction("favs", "Настроить избранное *") { favDialog() },
+            MenuAction("update", "Проверить обновления (версия ${Updater.currentVersion(this)})") { checkUpdate(silent = false) },
+            MenuAction("statusbar", if (Prefs.hideStatusBar(this)) "Показать системную строку сверху" else "Скрыть системную строку сверху") {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
                 applyStatusBarPref()
             },
-            "Настройки телефона" to { safeStart(Intent(Settings.ACTION_SETTINGS)) },
+            MenuAction("settings", "Настройки телефона") { safeStart(Intent(Settings.ACTION_SETTINGS)) },
         )
+    }
+
+    private fun mainMenu() {
+        val items = actions().filter { it.id != "menu" }
+        val favs = Prefs.favActions(this)
         AlertDialog.Builder(this, Ui.DIALOG)
-            .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
+            .setItems(items.map { (if (it.id in favs) "* " else "") + it.title }.toTypedArray()) { _, i -> items[i].run() }
+            .show()
+    }
+
+    private fun actionMenu(anchor: View, a: MenuAction) {
+        val favs = Prefs.favActions(this)
+        PopupMenu(this, anchor, Gravity.END).apply {
+            menu.add(0, 1, 0, if (a.id in favs) "Убрать из избранного *" else "В избранное *")
+            menu.add(0, 2, 1, "Настроить избранное *")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> {
+                        Prefs.setFavActions(this@MainActivity, if (a.id in favs) favs - a.id else favs + a.id)
+                        applyFilter()
+                    }
+                    2 -> favDialog()
+                }
+                true
+            }
+            show()
+        }
+    }
+
+    private fun favDialog() {
+        val all = actions()
+        val favs = Prefs.favActions(this)
+        val checked = BooleanArray(all.size) { all[it].id in favs }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Что показывать со * в списке")
+            .setMultiChoiceItems(all.map { it.title }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Готово") { _, _ ->
+                val chosen = all.filterIndexed { i, _ -> checked[i] }.map { it.id }
+                // сохраняем прежний порядок, новые — в конец
+                Prefs.setFavActions(this, favs.filter { it in chosen } + chosen.filter { it !in favs })
+                applyFilter()
+            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
 

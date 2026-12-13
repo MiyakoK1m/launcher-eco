@@ -79,6 +79,15 @@ object Prefs {
     fun hideStatusBar(c: Context) = p(c).getBoolean("hide_status", true)
     fun setHideStatusBar(c: Context, v: Boolean) = p(c).edit().putBoolean("hide_status", v).apply()
 
+    // Избранное (*): пункты меню (по порядку) и приложения
+    fun favActions(c: Context): List<String> {
+        val v = p(c).getString("fav_actions", null) ?: return listOf("menu", "block", "widgets")
+        return v.split(",").filter { it.isNotEmpty() }
+    }
+    fun setFavActions(c: Context, l: List<String>) = p(c).edit().putString("fav_actions", l.joinToString(",")).apply()
+    fun favApps(c: Context): Set<String> = p(c).getStringSet("fav_apps", emptySet())?.toSet() ?: emptySet()
+    fun setFavApps(c: Context, s: Set<String>) = p(c).edit().putStringSet("fav_apps", s).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)
