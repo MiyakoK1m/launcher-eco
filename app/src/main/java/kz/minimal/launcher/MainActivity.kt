@@ -290,7 +290,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
         }
-        rightCol.addView(mini.claudeBox)
+        rightCol.addView(mini.claudeBox, LinearLayout.LayoutParams(WRAP, WRAP))
         rightCol.addView(GearIcon(this).apply {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             contentDescription = "Настройки"
