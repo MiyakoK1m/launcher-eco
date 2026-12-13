@@ -11,12 +11,29 @@ android {
         applicationId = "kz.minimal.launcher"
         minSdk = 31          // Android 12+, S24+ работает на Android 14/15/16
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // Номер сборки GitHub = номер версии, поэтому каждая новая сборка «новее» предыдущей.
+        val build = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
+        versionCode = build
+        versionName = "1.$build"
     }
 
+    // Постоянный ключ подписи: без него каждую сборку пришлось бы ставить заново.
+    val keystore = System.getenv("SIGNING_KEYSTORE")
+    signingConfigs {
+        create("stable") {
+            if (keystore != null) {
+                storeFile = file(keystore)
+                storePassword = "minimal-launcher"
+                keyAlias = "minimal"
+                keyPassword = "minimal-launcher"
+            }
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName(if (keystore != null) "stable" else "debug")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

@@ -1,18 +1,50 @@
 name: Build APK
 on:
   push:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
-      - run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: Ключ подписи
+        env:
+          KEY: ${{ secrets.SIGNING_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::Нет секрета SIGNING_KEY. Добавьте его: Settings → Secrets and variables → Actions (см. README)."
+            exit 1
+          fi
+          echo "$KEY" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "SIGNING_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Сборка
+        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+
+      - name: Имя файла
+        run: cp app/build/outputs/apk/release/app-release.apk "Minimal-${{ github.run_number }}.apk"
+
       - uses: actions/upload-artifact@v4
         with:
           name: MinimalLauncher-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: Minimal-*.apk
+
+      - name: Релиз (из него лаунчер берёт обновления)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: Minimal ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          files: Minimal-*.apk
+          make_latest: true

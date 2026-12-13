@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var widgets: WidgetController
     private lateinit var launcherApps: LauncherApps
     private lateinit var mini: MiniPanel
+    private var update: Updater.Info? = null
     private val ticker = object : Runnable {
         override fun run() {
             mini.refresh(apps)
@@ -146,6 +147,7 @@ class MainActivity : Activity() {
         refreshSetup()
         LockService.sync(this)
         StepTracker.sample(this)
+        if (Updater.isCheckDue(this)) checkUpdate(silent = true)
         main.removeCallbacks(ticker)
         main.postDelayed(ticker, 60_000)
     }
@@ -384,6 +386,7 @@ class MainActivity : Activity() {
             },
             "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн." to { lockDaysDialog() },
             "Скрытые приложения" to { hiddenDialog() },
+            "Проверить обновления (версия ${Updater.currentVersion(this)})" to { checkUpdate(silent = false) },
             "Настройки телефона" to { safeStart(Intent(Settings.ACTION_SETTINGS)) },
         )
         AlertDialog.Builder(this, Ui.DIALOG)
@@ -437,6 +440,7 @@ class MainActivity : Activity() {
                 setOnClickListener { action() }
             })
         }
+        update?.let { u -> add("Доступно обновление — версия ${u.version}. Установить") { startUpdate(u) } }
         if (!isDefaultHome()) add("Сделать лаунчером по умолчанию") { requestHome() }
         if (!AppRepository.hasUsageAccess(this)) {
             add("Разрешить доступ к статистике (время в приложениях)") {
@@ -463,6 +467,39 @@ class MainActivity : Activity() {
             }
         }
         setupBox.visibility = if (setupBox.childCount == 0) View.GONE else View.VISIBLE
+    }
+
+    // ================= обновления =================
+
+    private fun checkUpdate(silent: Boolean) {
+        if (!silent) toast("Проверяю обновления…")
+        io.execute {
+            val info = try { Updater.check(this) } catch (_: Exception) { null }
+            main.post {
+                if (isDestroyed) return@post
+                update = info
+                refreshSetup()
+                if (!silent) {
+                    if (info != null) startUpdate(info) else toast("У вас последняя версия")
+                }
+            }
+        }
+    }
+
+    private fun startUpdate(info: Updater.Info) {
+        if (!packageManager.canRequestPackageInstalls()) {
+            toast("Разрешите Minimal устанавливать приложения и вернитесь")
+            safeStart(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        toast("Скачиваю версию ${info.version}…")
+        io.execute {
+            try {
+                Updater.downloadAndInstall(this, info)
+            } catch (e: Exception) {
+                main.post { toast("Не удалось скачать обновление: ${e.message ?: ""}") }
+            }
+        }
     }
 
     private fun isDefaultHome(): Boolean =

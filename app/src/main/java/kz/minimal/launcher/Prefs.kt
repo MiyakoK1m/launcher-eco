@@ -61,6 +61,10 @@ object Prefs {
     fun claudeStatus(c: Context) = p(c).getString("cl_status", "") ?: ""
     fun setClaudeStatus(c: Context, v: String) = p(c).edit().putString("cl_status", v).apply()
 
+    // Обновления
+    fun updateChecked(c: Context) = p(c).getLong("upd_checked", 0L)
+    fun setUpdateChecked(c: Context, v: Long) = p(c).edit().putLong("upd_checked", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)
