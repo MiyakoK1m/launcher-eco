@@ -112,6 +112,10 @@ object Prefs {
     fun musicPkg(c: Context) = p(c).getString("music_pkg", "") ?: ""
     fun setMusicPkg(c: Context, v: String) = p(c).edit().putString("music_pkg", v).apply()
 
+    // Поиск в интернете из поля поиска: google / yandex / both
+    fun searchEngine(c: Context) = p(c).getString("web_engine", "google") ?: "google"
+    fun setSearchEngine(c: Context, v: String) = p(c).edit().putString("web_engine", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

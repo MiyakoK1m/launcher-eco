@@ -42,6 +42,7 @@ sealed class Row {
     class App(val e: AppEntry, val fav: Boolean) : Row()
     class Action(val a: MenuAction) : Row()
     object Gap : Row()
+    class Web(val engine: String, val query: String) : Row()
 }
 
 class MainActivity : Activity() {
@@ -142,7 +143,9 @@ class MainActivity : Activity() {
             })
             setOnFocusChangeListener { _, _ -> updateSearchMode() }
             setOnEditorActionListener { _, _, _ ->
-                adapter.items.firstOrNull { it !is Row.Gap }?.let { open(it) }
+                // «Перейти»: первое приложение, а если приложений нет — поиск в интернете
+                (adapter.items.firstOrNull { it is Row.App } ?: adapter.items.firstOrNull { it !is Row.Gap })
+                    ?.let { open(it) }
                 true
             }
         }
@@ -376,10 +379,14 @@ class MainActivity : Activity() {
         }
         val rows = ArrayList<Row>()
         if (q.isNotEmpty()) {
+            // 1) приложения, начинающиеся с запроса; 2) поиск в интернете; 3) остальные совпадения и пункты меню
+            val matched = apps.filter { it.label.lowercase().contains(q) }.sortedWith(byName)
+            val (prefix, other) = matched.partition { it.label.lowercase().startsWith(q) }
+            prefix.forEach { rows += Row.App(it, it.key in favApps) }
+            val raw = search.text.toString().trim()
+            WebSearch.engines(this).forEach { rows += Row.Web(it, raw) }
+            other.forEach { rows += Row.App(it, it.key in favApps) }
             actions().filter { it.title.lowercase().contains(q) }.forEach { rows += Row.Action(it) }
-            apps.filter { it.label.lowercase().contains(q) }
-                .sortedWith(compareBy<AppEntry> { !it.label.lowercase().startsWith(q) }.then(byName))
-                .forEach { rows += Row.App(it, it.key in favApps) }
         } else {
             val visible = apps.filter { it.key !in hidden }
             sortApps(visible.filter { it.key in favApps }).forEach { rows += Row.App(it, true) }
@@ -405,6 +412,7 @@ class MainActivity : Activity() {
         when (r) {
             is Row.App -> launch(r.e)
             is Row.Action -> r.a.run()
+            is Row.Web -> WebSearch.open(this, r.engine, r.query)
             else -> {}
         }
     }
@@ -504,6 +512,14 @@ class MainActivity : Activity() {
                     name.setTextColor(Ui.DIM)
                     right.text = ""
                 }
+                is Row.Web -> {
+                    star.visibility = View.GONE
+                    name.text = "Искать «${item.query}»"
+                    name.alpha = 1f
+                    name.setTextColor(Ui.ACCENT)
+                    right.setTextColor(Ui.DIM)
+                    right.text = WebSearch.title(item.engine)
+                }
                 is Row.App -> {
                     val e = item.e
                     star.visibility = if (item.fav) View.VISIBLE else View.GONE
@@ -556,6 +572,7 @@ class MainActivity : Activity() {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
                 applyStatusBarPref()
             },
+            MenuAction("websearch", "Поиск в интернете: ${WebSearch.label(this)}") { WebSearch.chooseDialog(this) { applyFilter() } },
             MenuAction("settings", "Настройки телефона") { safeStart(Intent(Settings.ACTION_SETTINGS)) },
         )
     }
