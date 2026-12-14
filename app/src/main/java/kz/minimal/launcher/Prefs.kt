@@ -44,13 +44,13 @@ object Prefs {
     fun setMiniOrder(c: Context, l: List<MiniType>) =
         p(c).edit().putString("mini_order", l.joinToString(",") { it.name }).apply()
     fun miniEnabled(c: Context): Set<MiniType> {
-        val s = p(c).getStringSet("mini_on", null) ?: return MiniType.values().toSet()
+        val s = p(c).getStringSet("mini_on", null) ?: return MiniType.values().toSet() - MiniType.STATUS
         val on = MiniType.values().filter { it.name in s }.toMutableSet()
-        if ("_status_seen" !in s) on += MiniType.STATUS      // новый виджет включён по умолчанию
+        if ("_status_v2" !in s) on -= MiniType.STATUS        // строка статуса теперь выключена по умолчанию
         return on
     }
     fun setMiniEnabled(c: Context, s: Set<MiniType>) =
-        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_seen").apply()
+        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_v2").apply()
 
     // Кэш погоды
     fun weatherText(c: Context) = p(c).getString("w_text", "") ?: ""
