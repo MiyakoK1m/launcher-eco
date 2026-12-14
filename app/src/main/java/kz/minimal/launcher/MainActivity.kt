@@ -748,36 +748,100 @@ class MainActivity : Activity() {
         BlockPicker(this, choices) { picked -> chooseDuration(picked) }.show()
     }
 
+    /** Момент «сегодня в h:m», а если это время уже прошло — «завтра в h:m». */
+    private fun nextAt(h: Int, m: Int): Long {
+        val c = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, h); set(java.util.Calendar.MINUTE, m)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }
+        if (c.timeInMillis <= System.currentTimeMillis()) c.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return c.timeInMillis
+    }
+
+    private fun untilLabel(at: Long): String {
+        val tf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
+        val tomorrow = CalendarRepo.dayStart(at) != CalendarRepo.dayStart(System.currentTimeMillis())
+        return "До $tf" + if (tomorrow) " завтра" else ""
+    }
+
     private fun chooseDuration(picked: List<AppEntry>) {
-        val now = java.util.Calendar.getInstance()
-        val endOfDay = (now.clone() as java.util.Calendar).apply {
-            add(java.util.Calendar.DAY_OF_MONTH, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val morning = (now.clone() as java.util.Calendar).apply {
-            if (get(java.util.Calendar.HOUR_OF_DAY) >= 8) add(java.util.Calendar.DAY_OF_MONTH, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 8); set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
         val t = System.currentTimeMillis()
         val min = 60_000L
-        val opts: List<Pair<String, Long>> = listOf(
-            "15 минут" to 15 * min,
-            "30 минут" to 30 * min,
-            "1 час" to 60 * min,
-            "2 часа" to 120 * min,
-            "4 часа" to 240 * min,
-            "До конца дня" to endOfDay - t,
-            "До 8:00 утра" to morning - t,
-            "Своё время…" to -1L,
-        )
+        val opts = ArrayList<Pair<String, Long>>()
+        opts += "15 минут" to 15 * min
+        opts += "30 минут" to 30 * min
+        opts += "1 час" to 60 * min
+        opts += "2 часа" to 120 * min
+        opts += "4 часа" to 240 * min
+        // ближайшие «круглые» часы суток: до 12:00, 14:00, 18:00 …
+        val hourNow = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        listOf(9, 12, 14, 16, 18, 20, 22)
+            .map { nextAt(it, 0) }
+            .filter { it - t >= 30 * min && CalendarRepo.dayStart(it) == CalendarRepo.dayStart(t) }
+            .take(4)
+            .forEach { opts += untilLabel(it) to (it - t) }
+        opts += "До конца дня" to (nextAt(0, 0) - t)
+        if (hourNow >= 18 || hourNow < 8) opts += untilLabel(nextAt(8, 0)) to (nextAt(8, 0) - t)
+        opts += "До точного времени…" to -2L
+        opts += "На своё время (часы и минуты)…" to -1L
+
         AlertDialog.Builder(this, Ui.DIALOG)
             .setTitle("На сколько?")
             .setItems(opts.map { it.first }.toTypedArray()) { _, i ->
-                val ms = opts[i].second
-                if (ms < 0) customDuration(picked) else confirmBlock(picked, ms)
+                when (val ms = opts[i].second) {
+                    -1L -> customDuration(picked)
+                    -2L -> untilTimeDialog(picked)
+                    else -> confirmBlock(picked, ms)
+                }
             }
+            .show()
+    }
+
+    /** Выбор времени суток: заблокировать до 17:30 и т.п. Если время уже прошло — до завтра. */
+    private fun untilTimeDialog(picked: List<AppEntry>) {
+        val now = java.util.Calendar.getInstance()
+        val minutesValues = (0..55 step 5).map { it.toString().padStart(2, '0') }.toTypedArray()
+        val hours = android.widget.NumberPicker(this).apply {
+            minValue = 0; maxValue = 23
+            setFormatter { it.toString().padStart(2, '0') }
+            value = (now.get(java.util.Calendar.HOUR_OF_DAY) + 2) % 24
+        }
+        val minutes = android.widget.NumberPicker(this).apply {
+            minValue = 0; maxValue = minutesValues.size - 1; displayedValues = minutesValues; value = 0
+        }
+        val hint = label("", 14f, Ui.DIM, Ui.REGULAR).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        }
+        fun updateHint() {
+            val at = nextAt(hours.value, minutes.value * 5)
+            hint.text = untilLabel(at) + " · " + formatUsage(at - System.currentTimeMillis()).ifEmpty { "меньше минуты" }
+        }
+        hours.setOnValueChangedListener { _, _, _ -> updateHint() }
+        minutes.setOnValueChangedListener { _, _, _ -> updateHint() }
+        updateHint()
+
+        val pickers = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            addView(hours)
+            addView(label(":", 22f, Ui.DIM).apply { setPadding(dp(12), 0, dp(12), 0) })
+            addView(minutes)
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), 0)
+            addView(pickers)
+            addView(hint)
+        }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Заблокировать до")
+            .setView(box)
+            .setPositiveButton("Далее") { _, _ ->
+                val ms = nextAt(hours.value, minutes.value * 5) - System.currentTimeMillis()
+                confirmBlock(picked, ms)
+            }
+            .setNegativeButton("Отмена", null)
             .show()
     }
 
