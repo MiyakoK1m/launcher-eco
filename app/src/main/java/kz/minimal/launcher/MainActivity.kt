@@ -522,6 +522,7 @@ class MainActivity : Activity() {
             MenuAction("lock", if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") { toggleLock() },
             MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
             MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
+            MenuAction("aodcheck", "AOD — проверка: почему не работает") { aodDiagnostics() },
             MenuAction("aodpreview", "AOD — предпросмотр") {
                 startActivity(Intent(this, AodActivity::class.java))
             },
@@ -620,6 +621,50 @@ class MainActivity : Activity() {
                 safeStart(Intent("android.settings.LOCK_SCREEN_SETTINGS"))
             }
             .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    /** Проверка всех условий, без которых свой AOD не запустится. */
+    private fun aodDiagnostics() {
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        val turnOnAllowed = try {
+            val ops = getSystemService(android.app.AppOpsManager::class.java)
+            val mode = ops.unsafeCheckOpNoThrow("android:turn_screen_on", android.os.Process.myUid(), packageName)
+            mode == android.app.AppOpsManager.MODE_ALLOWED || mode == android.app.AppOpsManager.MODE_DEFAULT
+        } catch (_: Exception) { true }
+        val samsungAod = try { Settings.System.getInt(contentResolver, "aod_mode", -1) } catch (_: Exception) { -1 }
+        fun mark(ok: Boolean) = if (ok) "✓" else "✗"
+        val lines = listOf(
+            "${mark(Prefs.aodEnabled(this))} Свой AOD включён в меню",
+            "${mark(Settings.canDrawOverlays(this))} «Поверх других приложений»",
+            "${mark(turnOnAllowed)} «Включение экрана» (Android 14+)",
+            "${mark(pm.isIgnoringBatteryOptimizations(packageName))} Батарея: без ограничений",
+            when (samsungAod) {
+                1 -> "✗ AOD Samsung включён — выключите его"
+                0 -> "✓ AOD Samsung выключен"
+                else -> "? AOD Samsung — проверьте, что он выключен"
+            },
+            "",
+            "Последняя попытка: " + Prefs.aodLast(this).ifEmpty { "ещё не было — заблокируйте телефон" },
+        )
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Проверка AOD")
+            .setMessage(lines.joinToString("\n"))
+            .setPositiveButton("Исправить") { _, _ ->
+                when {
+                    !Prefs.aodEnabled(this) -> toggleAod()
+                    !Settings.canDrawOverlays(this) ->
+                        safeStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    !pm.isIgnoringBatteryOptimizations(packageName) -> {
+                        @android.annotation.SuppressLint("BatteryLife")
+                        val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+                        safeStart(i)
+                    }
+                    samsungAod == 1 -> safeStart(Intent("android.settings.LOCK_SCREEN_SETTINGS"))
+                    else -> safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+            }
+            .setNegativeButton("Закрыть", null)
             .show()
     }
 

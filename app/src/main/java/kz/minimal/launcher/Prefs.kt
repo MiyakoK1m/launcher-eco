@@ -100,6 +100,9 @@ object Prefs {
     fun missedJson(c: Context) = p(c).getString("missed", "{}") ?: "{}"
     fun setMissedJson(c: Context, v: String) = p(c).edit().putString("missed", v).commit()
 
+    fun aodLast(c: Context) = p(c).getString("aod_last", "") ?: ""
+    fun setAodLast(c: Context, v: String) = p(c).edit().putString("aod_last", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

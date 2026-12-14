@@ -153,12 +153,23 @@ class LockService : Service() {
     private var lastAodLaunch = 0L
 
     private fun showAod(c: Context) {
-        if (!Prefs.aodEnabled(c) || Prefs.aodSuppressed(c)) return
-        if (!Settings.canDrawOverlays(c)) return
-        if (getSystemService(PowerManager::class.java).isInteractive) return   // экран уже включили сами
+        fun skip(why: String) = Prefs.setAodLast(c, "${now()} не запущен: $why")
+        if (!Prefs.aodEnabled(c)) return
+        if (Prefs.aodSuppressed(c)) return skip("экран выключен кнопкой или по таймеру — до пробуждения")
+        if (!Settings.canDrawOverlays(c)) return skip("нет разрешения «Поверх других приложений»")
+        if (getSystemService(PowerManager::class.java).isInteractive) return skip("экран уже включён")
         val am = getSystemService(AudioManager::class.java)
-        if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return
+        if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return skip("идёт звонок")
         lastAodLaunch = System.currentTimeMillis()
+        // Будим экран заранее: на Android 14+ одного флага активности бывает недостаточно.
+        try {
+            @Suppress("DEPRECATION")
+            getSystemService(PowerManager::class.java).newWakeLock(
+                PowerManager.SCREEN_DIM_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                "minimal:aod"
+            ).acquire(3000)
+        } catch (_: Exception) {
+        }
         try {
             startActivity(
                 Intent(c, AodActivity::class.java).addFlags(
@@ -167,9 +178,13 @@ class LockService : Service() {
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
                 )
             )
-        } catch (_: Exception) {
+            Prefs.setAodLast(c, "${now()} запущен")
+        } catch (e: Exception) {
+            skip("ошибка запуска: ${e.javaClass.simpleName}")
         }
     }
+
+    private fun now() = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
 
     // ---------------- блокировка приложений ----------------
 
