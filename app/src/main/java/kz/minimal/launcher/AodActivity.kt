@@ -71,10 +71,7 @@ class AodActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
-    private lateinit var content: LinearLayout
-    private lateinit var calBox: LinearLayout
-    private lateinit var events: LinearLayout
-    private lateinit var battery: TextView
+    private lateinit var content: AodView
     private var ended = false
     private var sensorManager: SensorManager? = null
 
@@ -123,34 +120,9 @@ class AodActivity : Activity() {
         }
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(40), 0, dp(40), 0)
-        }
-        content.addView(TextClock(this).apply {
-            format24Hour = "HH:mm"; format12Hour = "h:mm"
-            textSize = 68f; setTextColor(CLOCK); typeface = Ui.LIGHT
-            gravity = Gravity.CENTER
-        })
-        content.addView(TextClock(this).apply {
-            format24Hour = "EEEE, d MMMM"; format12Hour = "EEEE, d MMMM"
-            textSize = 15f; setTextColor(TEXT); typeface = Ui.LIGHT
-            gravity = Gravity.CENTER
-        })
-        battery = label("", 12f, TEXT_DIM, Ui.REGULAR).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(6), 0, dp(20))
-        }
-        content.addView(battery)
-        calBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(calBox, LinearLayout.LayoutParams(dp(250), WRAP))
-        events = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(18), 0, 0)
-        }
-        content.addView(events, LinearLayout.LayoutParams(dp(250), WRAP))
-        root.addView(content, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
+        // Та же картинка, что и обои экрана блокировки, плюс свои часы сверху.
+        content = AodView(this)
+        root.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
 
         // Любое касание (в т.ч. пальцем на датчик) сразу убирает AOD:
         // под ним экран блокировки Samsung, где отпечаток работает.
@@ -232,93 +204,19 @@ class AodActivity : Activity() {
     }
 
     private fun refresh() {
-        val bm = getSystemService(BatteryManager::class.java)
-        battery.text = "${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%" +
-            if (bm.isCharging) " ⚡" else ""
-
-        val today = CalendarRepo.dayStart(System.currentTimeMillis())
-        val monthStart = Calendar.getInstance().apply {
-            timeInMillis = today; set(Calendar.DAY_OF_MONTH, 1)
-        }
-        val monthEnd = (monthStart.clone() as Calendar).apply { add(Calendar.MONTH, 1) }.timeInMillis
         io.execute {
-            val month = CalendarRepo.query(this, monthStart.timeInMillis, monthEnd)
-            val dots = HashSet<Long>()
-            for (ev in month) {
-                var d = ev.dayStart
-                var guard = 0
-                while (d < ev.dayEnd && guard++ < 62) { dots.add(d); d = CalendarRepo.addDays(d, 1) }
-            }
-            val todays = CalendarRepo.query(this, today, CalendarRepo.addDays(today, 1))
-                .sortedWith(compareBy<CalEvent>({ !it.allDay }, { it.begin }))
-            main.post {
-                if (isDestroyed) return@post
-                renderMonth(monthStart, today, dots)
-                renderEvents(todays)
-            }
+            val data = CalendarRenderer.load(this)
+            main.post { if (!isDestroyed) content.setData(data) }
         }
     }
 
-    private fun renderMonth(month: Calendar, today: Long, dots: Set<Long>) {
-        calBox.removeAllViews()
-        val firstDow = Calendar.getInstance().firstDayOfWeek
-        val names = DateFormatSymbols.getInstance().shortWeekdays
-        val head = LinearLayout(this)
-        for (i in 0 until 7) {
-            val dow = (firstDow - 1 + i) % 7 + 1
-            head.addView(label(names[dow].take(2), 10f, TEXT_DIM, Ui.REGULAR).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(0, dp(20), 1f))
-        }
-        calBox.addView(head)
-        val c = month.clone() as Calendar
-        val offset = (c.get(Calendar.DAY_OF_WEEK) - firstDow + 7) % 7
-        val daysIn = c.getActualMaximum(Calendar.DAY_OF_MONTH)
-        val total = ((offset + daysIn + 6) / 7) * 7
-        var row: LinearLayout? = null
-        for (i in 0 until total) {
-            if (i % 7 == 0) { row = LinearLayout(this); calBox.addView(row) }
-            val n = i - offset + 1
-            val cell: View = if (n in 1..daysIn) {
-                c.set(Calendar.DAY_OF_MONTH, n)
-                val ms = c.timeInMillis
-                val isToday = ms == today
-                label(n.toString() + if (ms in dots && !isToday) "·" else "", 11f,
-                    if (isToday) Color.BLACK else TEXT, if (isToday) Ui.MEDIUM else Ui.LIGHT).apply {
-                    gravity = Gravity.CENTER
-                    if (isToday) background = oval(TEXT, null, 0)
-                }
-            } else View(this)
-            row!!.addView(cell, LinearLayout.LayoutParams(0, dp(24), 1f))
-        }
-    }
-
-    private fun renderEvents(list: List<CalEvent>) {
-        events.removeAllViews()
-        if (list.isEmpty()) {
-            events.addView(label("сегодня событий нет", 12f, TEXT_DIM, Ui.REGULAR).apply { gravity = Gravity.CENTER },
-                LinearLayout.LayoutParams(MATCH, WRAP))
-            return
-        }
-        val tf = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val now = System.currentTimeMillis()
-        for (ev in list.take(6)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, dp(3), 0, dp(3))
-                alpha = if (!ev.allDay && ev.end < now) 0.4f else 1f
-            }
-            row.addView(label(if (ev.allDay) "день" else tf.format(Date(ev.begin)), 12f, TEXT_DIM, Ui.REGULAR),
-                LinearLayout.LayoutParams(dp(48), WRAP))
-            row.addView(label(ev.title, 13f, TEXT, Ui.LIGHT).apply {
-                isSingleLine = true
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            events.addView(row)
-        }
-        if (list.size > 6) {
-            events.addView(label("ещё ${list.size - 6}", 11f, TEXT_DIM, Ui.REGULAR).apply {
-                setPadding(dp(48), dp(2), 0, 0)
-            })
+    /** Холст AOD: рисует CalendarRenderer с часами. Сдвиг от выгорания — через translation. */
+    class AodView(ctx: android.content.Context) : View(ctx) {
+        private var data: CalendarRenderer.Data? = null
+        fun setData(d: CalendarRenderer.Data) { data = d; invalidate() }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val d = data ?: return
+            CalendarRenderer.draw(c, context, width, height, d, withClock = true)
         }
     }
 }
