@@ -100,6 +100,8 @@ object Prefs {
     fun missedJson(c: Context) = p(c).getString("missed", "{}") ?: "{}"
     fun setMissedJson(c: Context, v: String) = p(c).edit().putString("missed", v).commit()
 
+    fun aodBrightness(c: Context) = p(c).getInt("aod_bright", 0)   // 0 авто, 1 низкая, 2 средняя, 3 высокая
+    fun setAodBrightness(c: Context, v: Int) = p(c).edit().putInt("aod_bright", v).apply()
     fun aodLast(c: Context) = p(c).getString("aod_last", "") ?: ""
     fun setAodLast(c: Context, v: String) = p(c).edit().putString("aod_last", v).apply()
 

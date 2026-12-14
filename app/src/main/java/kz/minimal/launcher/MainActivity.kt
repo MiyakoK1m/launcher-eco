@@ -522,6 +522,7 @@ class MainActivity : Activity() {
             MenuAction("lock", if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") { toggleLock() },
             MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
             MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
+            MenuAction("aodbright", "AOD: яркость — ${aodBrightLabel(Prefs.aodBrightness(this))}") { aodBrightnessDialog() },
             MenuAction("aodcheck", "AOD — проверка: почему не работает") { aodDiagnostics() },
             MenuAction("aodpreview", "AOD — предпросмотр") {
                 startActivity(Intent(this, AodActivity::class.java))
@@ -665,6 +666,21 @@ class MainActivity : Activity() {
                 }
             }
             .setNegativeButton("Закрыть", null)
+            .show()
+    }
+
+    private fun aodBrightLabel(v: Int) = when (v) {
+        1 -> "низкая"; 2 -> "средняя"; 3 -> "высокая"; else -> "авто по освещению"
+    }
+
+    private fun aodBrightnessDialog() {
+        val opts = intArrayOf(0, 1, 2, 3)
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Яркость AOD")
+            .setSingleChoiceItems(opts.map { aodBrightLabel(it) }.toTypedArray(), Prefs.aodBrightness(this)) { d, i ->
+                Prefs.setAodBrightness(this, opts[i]); applyFilter(); d.dismiss()
+                toast("Посмотреть: ⚙ → «AOD — предпросмотр»")
+            }
             .show()
     }
 

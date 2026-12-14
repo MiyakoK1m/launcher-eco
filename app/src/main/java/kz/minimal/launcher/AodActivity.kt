@@ -45,8 +45,26 @@ class AodActivity : Activity() {
 
     companion object {
         @Volatile var visible = false
-        private val TEXT = 0xFF8A8A8A.toInt()
-        private val TEXT_DIM = 0xFF4A4A4A.toInt()
+        private val CLOCK = 0xFFF0F0F0.toInt()
+        private val TEXT = 0xFFC8C8C8.toInt()
+        private val TEXT_DIM = 0xFF8A8A8A.toInt()
+
+        /** Яркость экрана по освещённости (люксы). */
+        fun brightnessForLux(lux: Float): Float = when {
+            lux < 5f -> 0.05f        // тёмная комната
+            lux < 50f -> 0.10f       // вечер, тусклый свет
+            lux < 300f -> 0.20f      // обычное помещение
+            lux < 1500f -> 0.40f     // светлое помещение / пасмурно
+            else -> 0.75f            // улица днём
+        }
+
+        /** 0 — авто (старт со средней), 1 — низкая, 2 — средняя, 3 — высокая */
+        fun fixedBrightness(mode: Int): Float = when (mode) {
+            1 -> 0.06f
+            2 -> 0.18f
+            3 -> 0.40f
+            else -> 0.18f
+        }
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     }
@@ -72,6 +90,19 @@ class AodActivity : Activity() {
         override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
 
+    /** Авто-яркость: подстраиваемся под освещение. */
+    private val light = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            if (ended) return
+            val target = brightnessForLux(e.values[0])
+            val cur = window.attributes.screenBrightness
+            if (kotlin.math.abs(cur - target) > 0.02f) {
+                window.attributes = window.attributes.apply { screenBrightness = target }
+            }
+        }
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
     private val minuteTick = object : Runnable {
         override fun run() {
             shiftPixels()
@@ -87,7 +118,9 @@ class AodActivity : Activity() {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        window.attributes = window.attributes.apply { screenBrightness = 0.01f }
+        window.attributes = window.attributes.apply {
+            screenBrightness = fixedBrightness(Prefs.aodBrightness(this@AodActivity))
+        }
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         content = LinearLayout(this).apply {
@@ -97,7 +130,7 @@ class AodActivity : Activity() {
         }
         content.addView(TextClock(this).apply {
             format24Hour = "HH:mm"; format12Hour = "h:mm"
-            textSize = 68f; setTextColor(TEXT); typeface = Ui.THIN
+            textSize = 68f; setTextColor(CLOCK); typeface = Ui.LIGHT
             gravity = Gravity.CENTER
         })
         content.addView(TextClock(this).apply {
@@ -140,6 +173,11 @@ class AodActivity : Activity() {
         sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
             sensorManager?.registerListener(proximity, it, SensorManager.SENSOR_DELAY_NORMAL)
         }
+        if (Prefs.aodBrightness(this) == 0) {
+            sensorManager?.getDefaultSensor(Sensor.TYPE_LIGHT)?.let {
+                sensorManager?.registerListener(light, it, SensorManager.SENSOR_DELAY_NORMAL)
+            }
+        }
         val minutes = Prefs.aodMinutes(this)
         if (minutes > 0) main.postDelayed(timeout, minutes * 60_000L)
     }
@@ -162,6 +200,7 @@ class AodActivity : Activity() {
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenOff) } catch (_: Exception) {}
         sensorManager?.unregisterListener(proximity)
+        sensorManager?.unregisterListener(light)
         io.shutdown()
         super.onDestroy()
     }
@@ -178,6 +217,7 @@ class AodActivity : Activity() {
         window.attributes = window.attributes.apply { screenBrightness = 0f }
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         sensorManager?.unregisterListener(proximity)
+        sensorManager?.unregisterListener(light)
     }
 
     private fun hideBars() {
