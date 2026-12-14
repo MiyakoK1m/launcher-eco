@@ -187,6 +187,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         applyStatusBarPref()
+        if (MiniType.MUSIC in Prefs.miniEnabled(this)) mini.music.start()
         main.removeCallbacks(statusTicker)
         main.post(statusTicker)
         reload()
@@ -203,6 +204,7 @@ class MainActivity : Activity() {
         super.onPause()
         main.removeCallbacks(ticker)
         main.removeCallbacks(statusTicker)
+        mini.music.stop()
     }
 
     override fun onStop() {

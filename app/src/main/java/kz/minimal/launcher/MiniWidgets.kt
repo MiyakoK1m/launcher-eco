@@ -37,6 +37,7 @@ import kotlin.math.roundToInt
 enum class MiniType(val title: String, val short: String) {
     CLAUDE("Лимиты Claude (рядом с часами)", "claude"),
     STATUS("Статус: сигнал, Wi-Fi, звук, заряд (сверху)", "статус"),
+    MUSIC("Музыка: трек и кнопки ⏮ ⏯ ⏭", "музыка"),
     EVENT("Ближайшее событие", "дальше"),
     WEATHER("Погода", "погода"),
     BATTERY("Батарея и шаги", "заряд"),
@@ -255,11 +256,14 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
         MiniType.WEATHER -> MiniData.weather(act, force)
         MiniType.BATTERY -> MiniData.battery(act)
         MiniType.SCREEN -> MiniData.screen(act, apps)
-        MiniType.CLAUDE, MiniType.STATUS -> ""
+        MiniType.CLAUDE, MiniType.STATUS, MiniType.MUSIC -> ""
     }
 
     /** Строка статуса сверху — дёшево, обновляется на главном потоке каждые несколько секунд. */
     val status = StatusRow(act)
+
+    /** Панель плеера — постоянный вид, обновляется сам по событиям плеера. */
+    val music = MusicPanel(act)
 
     fun refreshStatus() = status.render(MiniType.STATUS in Prefs.miniEnabled(act))
 
@@ -268,6 +272,11 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
     private fun renderLines(values: Map<MiniType, String>) {
         lines.removeAllViews()
         for ((t, v) in values) {
+            if (t == MiniType.MUSIC) {
+                (music.view.parent as? ViewGroup)?.removeView(music.view)
+                lines.addView(music.view)
+                continue
+            }
             val row = LinearLayout(act).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -312,7 +321,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 if (wellbeing != null) act.safeStart(wellbeing)
                 else act.safeStart(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
-            MiniType.CLAUDE, MiniType.STATUS -> {}
+            MiniType.CLAUDE, MiniType.STATUS, MiniType.MUSIC -> {}
         }
     }
 

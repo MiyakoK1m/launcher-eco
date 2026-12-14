@@ -47,10 +47,11 @@ object Prefs {
         val s = p(c).getStringSet("mini_on", null) ?: return MiniType.values().toSet() - MiniType.STATUS
         val on = MiniType.values().filter { it.name in s }.toMutableSet()
         if ("_status_v2" !in s) on -= MiniType.STATUS        // строка статуса теперь выключена по умолчанию
+        if ("_music_v1" !in s) on += MiniType.MUSIC          // новый мини-виджет включён сразу
         return on
     }
     fun setMiniEnabled(c: Context, s: Set<MiniType>) =
-        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_v2").apply()
+        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_v2" + "_music_v1").apply()
 
     // Кэш погоды
     fun weatherText(c: Context) = p(c).getString("w_text", "") ?: ""
@@ -106,6 +107,10 @@ object Prefs {
     fun setAodBrightness(c: Context, v: Int) = p(c).edit().putInt("aod_bright", v).apply()
     fun aodLast(c: Context) = p(c).getString("aod_last", "") ?: ""
     fun setAodLast(c: Context, v: String) = p(c).edit().putString("aod_last", v).apply()
+
+    // Музыка: пакет плеера ("" — любой, что играет)
+    fun musicPkg(c: Context) = p(c).getString("music_pkg", "") ?: ""
+    fun setMusicPkg(c: Context, v: String) = p(c).edit().putString("music_pkg", v).apply()
 
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
