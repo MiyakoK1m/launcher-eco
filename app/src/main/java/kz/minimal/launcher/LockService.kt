@@ -52,16 +52,20 @@ class LockService : Service() {
     private var foreground = ""
     private var lastBlockShown = 0L
     private var polling = false
+    private var pollCount = 0
 
     private val poll = object : Runnable {
         override fun run() {
             if (!Blocker.anyActive(this@LockService)) {
+                Missed.flushIfDone(this@LockService)
                 polling = false
                 updateNotification()
                 if (!needed(this@LockService)) stopSelf()
                 return
             }
             try { checkForeground() } catch (_: Exception) {}
+            pollCount++
+            if (pollCount % 20 == 0) Missed.flushIfDone(this@LockService)   // примерно раз в 10 с
             main.postDelayed(this, POLL_MS)
         }
     }

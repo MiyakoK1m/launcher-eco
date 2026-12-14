@@ -178,6 +178,7 @@ class MainActivity : Activity() {
         refreshSetup()
         LockService.sync(this)
         StepTracker.sample(this)
+        Missed.flushIfDone(this)
         if (Updater.isCheckDue(this)) checkUpdate(silent = true)
         main.removeCallbacks(ticker)
         main.postDelayed(ticker, 60_000)
@@ -680,6 +681,11 @@ class MainActivity : Activity() {
         }
         update?.let { u -> add("Доступно обновление — версия ${u.version}. Установить") { startUpdate(u) } }
         if (!isDefaultHome()) add("Сделать лаунчером по умолчанию") { requestHome() }
+        if (Blocker.anyActive(this) && !NotifBlocker.hasAccess(this)) {
+            add("Разрешить «Доступ к уведомлениям» — чтобы заблокированные не присылали уведомления") {
+                NotifBlocker.openSettings(this)
+            }
+        }
         if (!AppRepository.hasUsageAccess(this)) {
             add("Разрешить доступ к статистике (время в приложениях)") {
                 safeStart(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
@@ -722,6 +728,20 @@ class MainActivity : Activity() {
                 .show()
             return
         }
+        if (!NotifBlocker.hasAccess(this)) {
+            AlertDialog.Builder(this, Ui.DIALOG)
+                .setTitle("Уведомления во время блока")
+                .setMessage("Чтобы от заблокированных приложений не приходили уведомления, разрешите Minimal «Доступ к уведомлениям».\n\n" +
+                    "Если Android пишет, что настройка ограничена: Настройки → Приложения → Minimal → ⋮ → «Разрешить ограниченные настройки», затем повторите.")
+                .setPositiveButton("Разрешить") { _, _ -> NotifBlocker.openSettings(this) }
+                .setNegativeButton("Продолжить без этого") { _, _ -> openBlockPicker() }
+                .show()
+            return
+        }
+        openBlockPicker()
+    }
+
+    private fun openBlockPicker() {
         val never = Blocker.neverBlock(this)
         val choices = apps.filter { !it.otherProfile && it.pkg !in never }.distinctBy { it.pkg }
         if (choices.isEmpty()) { toast("Список приложений ещё загружается"); return }
@@ -809,6 +829,7 @@ class MainActivity : Activity() {
                 val pkgs = picked.map { it.pkg }.toMutableSet()
                 if (strict.isChecked) pkgs += Blocker.STRICT_PKGS
                 Blocker.add(this, pkgs, ms)
+                NotifBlocker.sweepNow()
                 LockService.sync(this)
                 applyFilter()
                 toast("Заблокировано до $until")

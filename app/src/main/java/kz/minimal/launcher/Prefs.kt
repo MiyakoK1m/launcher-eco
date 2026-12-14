@@ -96,6 +96,10 @@ object Prefs {
     fun aodSuppressed(c: Context) = p(c).getBoolean("aod_off", false)
     fun setAodSuppressed(c: Context, v: Boolean) = p(c).edit().putBoolean("aod_off", v).commit()
 
+    // Пропущенные уведомления заблокированных приложений: {pkg: count}
+    fun missedJson(c: Context) = p(c).getString("missed", "{}") ?: "{}"
+    fun setMissedJson(c: Context, v: String) = p(c).edit().putString("missed", v).commit()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)
