@@ -519,6 +519,11 @@ class MainActivity : Activity() {
             MenuAction("widgets", "Виджеты приложений") { widgets.openManager() },
             MenuAction("mini", "Мини-виджеты") { mini.configure() },
             MenuAction("lock", if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") { toggleLock() },
+            MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
+            MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
+            MenuAction("aodpreview", "AOD — предпросмотр") {
+                startActivity(Intent(this, AodActivity::class.java))
+            },
             MenuAction("lockpreview", "Экран блокировки — предпросмотр") {
                 startActivity(Intent(this, LockScreenActivity::class.java))
             },
@@ -575,6 +580,55 @@ class MainActivity : Activity() {
                 applyFilter()
             }
             .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun aodLabel(min: Int) = when {
+        min == 0 -> "без ограничения"
+        min < 60 -> "$min мин"
+        else -> "${min / 60} ч"
+    }
+
+    private fun toggleAod() {
+        if (Prefs.aodEnabled(this)) {
+            Prefs.setAodEnabled(this, false)
+            LockService.sync(this)
+            applyFilter()
+            toast("Свой AOD выключен")
+            return
+        }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Свой AOD")
+            .setMessage(
+                "Samsung не даёт сторонним приложениям рисовать в своём AOD, поэтому Minimal будет включать экран " +
+                    "на минимальной яркости и показывать чёрный экран с часами, календарём и событиями.\n\n" +
+                    "• Расход батареи больше, чем у AOD Samsung (примерно 2–5% в час) — поэтому есть таймер показа.\n" +
+                    "• Двойной тап — экран блокировки. В кармане экран гаснет сам.\n" +
+                    "• Выключите AOD Samsung: Настройки → Экран блокировки → Always On Display.\n" +
+                    "• Нужно разрешение «Поверх других приложений»."
+            )
+            .setPositiveButton("Включить") { _, _ ->
+                Prefs.setAodEnabled(this, true)
+                Prefs.setAodSuppressed(this, false)
+                LockService.sync(this)
+                refreshSetup()
+                applyFilter()
+                toast("Свой AOD включён — заблокируйте телефон")
+            }
+            .setNeutralButton("Настройки AOD Samsung") { _, _ ->
+                safeStart(Intent("android.settings.LOCK_SCREEN_SETTINGS"))
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    private fun aodTimeDialog() {
+        val opts = intArrayOf(5, 15, 30, 60, 180, 0)
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Сколько показывать AOD после блокировки")
+            .setSingleChoiceItems(opts.map { aodLabel(it) }.toTypedArray(), opts.indexOf(Prefs.aodMinutes(this))) { d, i ->
+                Prefs.setAodMinutes(this, opts[i]); applyFilter(); d.dismiss()
+            }
             .show()
     }
 
@@ -638,13 +692,13 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf(Manifest.permission.ACTIVITY_RECOGNITION), REQ_CAL)
             }
         }
-        if (Prefs.lockEnabled(this) || MiniType.EVENT in Prefs.miniEnabled(this)) {
+        if (Prefs.lockEnabled(this) || Prefs.aodEnabled(this) || MiniType.EVENT in Prefs.miniEnabled(this)) {
             if (!CalendarRepo.hasPermission(this)) {
                 add("Разрешить доступ к календарю") {
                     requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL)
                 }
             }
-            if (Prefs.lockEnabled(this) && !Settings.canDrawOverlays(this)) {
+            if ((Prefs.lockEnabled(this) || Prefs.aodEnabled(this)) && !Settings.canDrawOverlays(this)) {
                 add("Разрешить «Поверх других приложений» — для экрана блокировки") {
                     safeStart(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                 }

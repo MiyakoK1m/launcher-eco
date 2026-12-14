@@ -88,6 +88,14 @@ object Prefs {
     fun favApps(c: Context): Set<String> = p(c).getStringSet("fav_apps", emptySet())?.toSet() ?: emptySet()
     fun setFavApps(c: Context, s: Set<String>) = p(c).edit().putStringSet("fav_apps", s).apply()
 
+    // Свой AOD
+    fun aodEnabled(c: Context) = p(c).getBoolean("aod", false)
+    fun setAodEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("aod", v).apply()
+    fun aodMinutes(c: Context) = p(c).getInt("aod_min", 30)      // 0 — без ограничения
+    fun setAodMinutes(c: Context, v: Int) = p(c).edit().putInt("aod_min", v).apply()
+    fun aodSuppressed(c: Context) = p(c).getBoolean("aod_off", false)
+    fun setAodSuppressed(c: Context, v: Boolean) = p(c).edit().putBoolean("aod_off", v).commit()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

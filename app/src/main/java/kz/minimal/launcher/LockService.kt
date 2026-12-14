@@ -35,7 +35,7 @@ class LockService : Service() {
         private const val NOTIF_ID = 1
         private const val POLL_MS = 500L
 
-        fun needed(c: Context) = Prefs.lockEnabled(c) || Blocker.anyActive(c)
+        fun needed(c: Context) = Prefs.lockEnabled(c) || Prefs.aodEnabled(c) || Blocker.anyActive(c)
 
         fun sync(c: Context) {
             val i = Intent(c, LockService::class.java)
@@ -72,9 +72,23 @@ class LockService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     stopPolling()
                     StepTracker.sample(context)
+                    val wasAod = AodActivity.visible
                     showLockScreen(context)
+                    if (wasAod) {
+                        // кнопкой питания выключили наш AOD — не включаем его снова до пробуждения
+                        Prefs.setAodSuppressed(context, true)
+                    } else {
+                        main.postDelayed({ showAod(context) }, 400)
+                    }
                 }
-                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> startPolling()
+                Intent.ACTION_SCREEN_ON -> {
+                    if (System.currentTimeMillis() - lastAodLaunch > 3000) Prefs.setAodSuppressed(context, false)
+                    startPolling()
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    Prefs.setAodSuppressed(context, false)
+                    startPolling()
+                }
             }
         }
     }
@@ -121,6 +135,29 @@ class LockService : Service() {
         try {
             startActivity(
                 Intent(c, LockScreenActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_NO_ANIMATION or
+                        Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                )
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------------- свой AOD ----------------
+
+    private var lastAodLaunch = 0L
+
+    private fun showAod(c: Context) {
+        if (!Prefs.aodEnabled(c) || Prefs.aodSuppressed(c)) return
+        if (!Settings.canDrawOverlays(c)) return
+        if (getSystemService(PowerManager::class.java).isInteractive) return   // экран уже включили сами
+        val am = getSystemService(AudioManager::class.java)
+        if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return
+        lastAodLaunch = System.currentTimeMillis()
+        try {
+            startActivity(
+                Intent(c, AodActivity::class.java).addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_NO_ANIMATION or
                         Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
