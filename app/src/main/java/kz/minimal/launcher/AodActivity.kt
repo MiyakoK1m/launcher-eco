@@ -152,18 +152,16 @@ class AodActivity : Activity() {
         content.addView(events, LinearLayout.LayoutParams(dp(250), WRAP))
         root.addView(content, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER))
 
-        val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true
-            override fun onDoubleTap(e: MotionEvent): Boolean {
-                // выход на экран блокировки с обычной яркостью
+        // Любое касание (в т.ч. пальцем на датчик) сразу убирает AOD:
+        // под ним экран блокировки Samsung, где отпечаток работает.
+        root.setOnTouchListener { v, e ->
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                v.performClick()
                 visible = false
                 finish()
-                return true
+                overridePendingTransition(0, 0)
             }
-        })
-        root.setOnTouchListener { v, e ->
-            if (e.action == MotionEvent.ACTION_UP) v.performClick()
-            gestures.onTouchEvent(e)
+            true
         }
         setContentView(root)
         hideBars()

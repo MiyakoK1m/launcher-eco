@@ -26,8 +26,10 @@ object Prefs {
     fun setPendingWidget(c: Context, id: Int) = p(c).edit().putInt("pending_widget", id).apply()
 
     // Экран блокировки
-    fun lockEnabled(c: Context) = p(c).getBoolean("lock", true)
-    fun setLockEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("lock", v).apply()
+    // Экран с календарём ПОВЕРХ системного (отпечаток в нём не работает) — по умолчанию выключен.
+    // Рекомендуемый вариант — живые обои CalendarWallpaper.
+    fun lockEnabled(c: Context) = p(c).getBoolean("lock_overlay", false)
+    fun setLockEnabled(c: Context, v: Boolean) = p(c).edit().putBoolean("lock_overlay", v).apply()
     fun lockDays(c: Context) = p(c).getInt("lock_days", 30)
     fun setLockDays(c: Context, v: Int) = p(c).edit().putInt("lock_days", v).apply()
 

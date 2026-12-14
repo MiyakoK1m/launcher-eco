@@ -519,7 +519,8 @@ class MainActivity : Activity() {
             MenuAction("block", "Блокировка приложений") { startBlockFlow() },
             MenuAction("widgets", "Виджеты приложений") { widgets.openManager() },
             MenuAction("mini", "Мини-виджеты") { mini.configure() },
-            MenuAction("lock", if (lockOn) "Выключить экран блокировки с календарём" else "Включить экран блокировки с календарём") { toggleLock() },
+            MenuAction("wallpaper", "Календарь на экране блокировки (отпечаток работает)") { setCalendarWallpaper() },
+            MenuAction("lock", if (lockOn) "Выключить экран поверх блокировки (без отпечатка)" else "Экран поверх блокировки (без отпечатка)") { toggleLock() },
             MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
             MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
             MenuAction("aodbright", "AOD: яркость — ${aodBrightLabel(Prefs.aodBrightness(this))}") { aodBrightnessDialog() },
@@ -692,6 +693,25 @@ class MainActivity : Activity() {
                 Prefs.setAodMinutes(this, opts[i]); applyFilter(); d.dismiss()
             }
             .show()
+    }
+
+    /** Живые обои-календарь: рисуются под экраном блокировки Samsung, отпечаток работает. */
+    private fun setCalendarWallpaper() {
+        if (!CalendarRepo.hasPermission(this)) {
+            requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), REQ_CAL)
+        }
+        if (Prefs.lockEnabled(this)) {
+            Prefs.setLockEnabled(this, false)
+            LockService.sync(this)
+        }
+        toast("Нажмите «Установить» и выберите «Экран блокировки» или «Оба экрана»")
+        val i = Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+            android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,
+            android.content.ComponentName(this, CalendarWallpaper::class.java)
+        )
+        try { startActivity(i) } catch (_: Exception) {
+            safeStart(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        }
     }
 
     private fun toggleLock() {

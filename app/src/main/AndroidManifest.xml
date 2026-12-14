@@ -99,6 +99,19 @@
         </service>
 
         <service
+            android:name=".CalendarWallpaper"
+            android:exported="true"
+            android:label="@string/wp_name"
+            android:permission="android.permission.BIND_WALLPAPER">
+            <intent-filter>
+                <action android:name="android.service.wallpaper.WallpaperService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.wallpaper"
+                android:resource="@xml/wallpaper" />
+        </service>
+
+        <service
             android:name=".NotifBlocker"
             android:exported="true"
             android:label="Minimal: блокировка уведомлений"
