@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private lateinit var mini: MiniPanel
     private var update: Updater.Info? = null
     private var blocks: Map<String, Block> = emptyMap()
+    private lateinit var headerContent: View
     private val ticker = object : Runnable {
         override fun run() {
             applyFilter()
@@ -104,7 +105,9 @@ class MainActivity : Activity() {
             dividerHeight = 0
             isVerticalScrollBarEnabled = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addHeaderView(buildHeader(), null, false)
+            // Шапка (часы, Claude, виджеты) в обёртке: при поиске прячем её целиком.
+            headerContent = buildHeader()
+            addHeaderView(android.widget.FrameLayout(this@MainActivity).apply { addView(headerContent) }, null, false)
             adapter = this@MainActivity.adapter
             setOnItemClickListener { _, _, pos, _ -> itemAt(pos)?.let { open(it) } }
             setOnItemLongClickListener { _, v, pos, _ ->
@@ -132,8 +135,12 @@ class MainActivity : Activity() {
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) = applyFilter()
+                override fun afterTextChanged(s: Editable?) {
+                    applyFilter()
+                    updateSearchMode()
+                }
             })
+            setOnFocusChangeListener { _, _ -> updateSearchMode() }
             setOnEditorActionListener { _, _, _ ->
                 adapter.items.firstOrNull { it !is Row.Gap }?.let { open(it) }
                 true
@@ -146,6 +153,14 @@ class MainActivity : Activity() {
         })
         setContentView(root)
         root.requestFocus()
+        // Клавиатуру закрыли стрелкой, а поле пустое — выходим из режима поиска, шапка возвращается.
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val imeVisible = insets.isVisible(android.view.WindowInsets.Type.ime())
+            if (!imeVisible && search.hasFocus() && search.text.isEmpty()) {
+                v.post { search.clearFocus(); root.requestFocus() }
+            }
+            v.onApplyWindowInsets(insets)
+        }
 
         widgets = WidgetController(this, widgetBox)
         widgets.restore()
@@ -1033,6 +1048,16 @@ class MainActivity : Activity() {
         val b = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
         ContentUris.appendId(b, System.currentTimeMillis())
         safeStart(Intent(Intent.ACTION_VIEW, b.build()))
+    }
+
+    /** Пока идёт поиск (курсор в поле или есть текст) — шапка скрыта, результаты сразу сверху. */
+    private fun updateSearchMode() {
+        val searching = search.hasFocus() || search.text.isNotEmpty()
+        val v = if (searching) View.GONE else View.VISIBLE
+        if (headerContent.visibility != v) {
+            headerContent.visibility = v
+            listView.setSelection(0)
+        }
     }
 
     private fun hideKeyboard() {
