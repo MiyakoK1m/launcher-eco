@@ -116,6 +116,10 @@ object Prefs {
     fun searchEngine(c: Context) = p(c).getString("web_engine", "google") ?: "google"
     fun setSearchEngine(c: Context, v: String) = p(c).edit().putString("web_engine", v).apply()
 
+    // Обучение при первом запуске
+    fun tourDone(c: Context) = p(c).getBoolean("tour_done", false)
+    fun setTourDone(c: Context, v: Boolean) = p(c).edit().putBoolean("tour_done", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

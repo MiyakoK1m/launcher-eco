@@ -66,6 +66,13 @@ class MainActivity : Activity() {
     private var update: Updater.Info? = null
     private var blocks: Map<String, Block> = emptyMap()
     private lateinit var headerContent: View
+    // элементы, на которые показывает обучение
+    private var tClock: View? = null
+    private var tDate: View? = null
+    private var tGear: View? = null
+    private var tBlock: View? = null
+    private var tSort: View? = null
+    private var tourRunning = false
     private val ticker = object : Runnable {
         override fun run() {
             applyFilter()
@@ -189,6 +196,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (!Prefs.tourDone(this) && !tourRunning) listView.postDelayed({ startTour() }, 900)
         applyStatusBarPref()
         if (MiniType.MUSIC in Prefs.miniEnabled(this)) mini.music.start()
         main.removeCallbacks(statusTicker)
@@ -265,13 +273,13 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.TOP
         }
-        val clock = TextClock(this).apply {
+        val clock = TextClock(this).also { tClock = it }.apply {
             format24Hour = "HH:mm"; format12Hour = "h:mm"
             textSize = 64f; setTextColor(Color.WHITE); typeface = Ui.THIN
             setPadding(dp(8), 0, 0, 0)
             setOnClickListener { safeStart(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
         }
-        val date = TextClock(this).apply {
+        val date = TextClock(this).also { tDate = it }.apply {
             format24Hour = "EEEE, d MMMM"; format12Hour = "EEEE, d MMMM"
             textSize = 16f; setTextColor(Ui.DIM); typeface = Ui.LIGHT
             setPadding(dp(8), 0, 0, 0)
@@ -290,14 +298,14 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(20), dp(8), dp(6))
         }
         summary = label("", 13f, Ui.DIM, Ui.REGULAR)
-        sortToggle = label("", 13f, Ui.DIM, Ui.REGULAR).apply {
+        sortToggle = label("", 13f, Ui.DIM, Ui.REGULAR).also { tSort = it }.apply {
             setPadding(dp(12), dp(6), 0, dp(6))
             setOnClickListener {
                 Prefs.setSortByUsage(this@MainActivity, !Prefs.sortByUsage(this@MainActivity))
                 applyFilter()
             }
         }
-        val blockBtn = label("🔒 блок", 13f, Ui.DIM, Ui.REGULAR).apply {
+        val blockBtn = label("🔒 блок", 13f, Ui.DIM, Ui.REGULAR).also { tBlock = it }.apply {
             setPadding(dp(12), dp(6), dp(4), dp(6))
             setOnClickListener { startBlockFlow() }
         }
@@ -321,7 +329,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         dateRow.addView(date, LinearLayout.LayoutParams(0, WRAP, 1f))
-        dateRow.addView(GearIcon(this).apply {
+        dateRow.addView(GearIcon(this).also { tGear = it }.apply {
             setPadding(dp(10), dp(10), dp(10), dp(10))
             contentDescription = "Настройки"
             setOnClickListener { mainMenu() }
@@ -567,6 +575,7 @@ class MainActivity : Activity() {
             MenuAction("lockdays", "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
             MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
             MenuAction("favs", "Настроить избранное *") { favDialog() },
+            MenuAction("tour", "Обучение: куда нажимать") { startTour() },
             MenuAction("update", "Проверить обновления (версия ${Updater.currentVersion(this)})") { checkUpdate(silent = false) },
             MenuAction("statusbar", if (Prefs.hideStatusBar(this)) "Показать системную строку сверху" else "Скрыть системную строку сверху") {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
@@ -1077,6 +1086,47 @@ class MainActivity : Activity() {
             headerContent.visibility = v
             listView.setSelection(0)
         }
+    }
+
+    // ================= обучение =================
+
+    private fun startTour() {
+        if (tourRunning) return
+        tourRunning = true
+        search.setText("")
+        hideKeyboard()
+        listView.setSelection(0)
+        val firstApp = { listView.getChildAt(listView.headerViewsCount - listView.firstVisiblePosition) }
+        val steps = listOf(
+            Tour.Step({ null }, "Добро пожаловать в Minimal",
+                "Лаунчер без иконок: только названия приложений и время, которое вы в них провели. Покажу, куда нажимать — это займёт минуту."),
+            Tour.Step({ setupBox.takeIf { it.childCount > 0 } }, "Сначала — разрешения",
+                "Жёлтые строки — то, что нужно разрешить. Нажмите каждую по очереди: лаунчер по умолчанию, статистика использования, календарь. Когда всё готово, строки исчезнут."),
+            Tour.Step({ tClock }, "Часы",
+                "Тап по часам открывает будильники."),
+            Tour.Step({ tDate }, "Дата",
+                "Тап по дате открывает календарь."),
+            Tour.Step({ tGear }, "Настройки ⚙",
+                "Всё управление здесь: мини-виджеты, виджеты приложений, календарь на экране блокировки, свой AOD, скрытые приложения, обновления и это обучение."),
+            Tour.Step({ mini.claudeBox.takeIf { it.isShown } }, "Лимиты Claude",
+                "Сколько использовано за 5 часов и за неделю. Нажмите «войти →» и войдите по email. Долгое нажатие — обновить или выйти."),
+            Tour.Step({ mini.lines.takeIf { it.isShown && it.childCount > 0 } }, "Мини-виджеты",
+                "Ближайшее событие, погода, заряд и шаги, экранное время, музыка. Тап открывает нужное приложение. У музыки долгое нажатие — выбрать плеер. Убрать или переставить: ⚙ → «Мини-виджеты»."),
+            Tour.Step({ tBlock }, "Блокировка приложений",
+                "Выберите приложения и срок — до 18:00, на 2 часа и т.д. Снять блок раньше нельзя, уведомления от них тоже не придут."),
+            Tour.Step({ tSort }, "Сортировка",
+                "Переключает список: по времени использования за сегодня или по алфавиту."),
+            Tour.Step({ firstApp() }, "Приложения",
+                "Тап — открыть. Долгое нажатие — «В избранное *» (закрепить наверху), скрыть, удалить или открыть сведения о приложении."),
+            Tour.Step({ search }, "Поиск",
+                "Начните печатать — останутся только подходящие приложения и строка «Искать в Google». «Перейти» на клавиатуре открывает первое найденное."),
+            Tour.Step({ null }, "Экран блокировки и AOD",
+                "Календарь на экране блокировки: ⚙ → «Календарь на экране блокировки» → «Установить». Отпечаток при этом работает.\n\nСвой AOD в том же стиле: ⚙ → «Включить свой AOD»."),
+        )
+        Tour(this, steps) {
+            tourRunning = false
+            Prefs.setTourDone(this, true)
+        }.start()
     }
 
     private fun hideKeyboard() {
