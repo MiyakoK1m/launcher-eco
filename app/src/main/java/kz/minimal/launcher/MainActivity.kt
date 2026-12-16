@@ -73,6 +73,10 @@ class MainActivity : Activity() {
     private var tBlock: View? = null
     private var tSort: View? = null
     private var tourRunning = false
+    // три самых частых приложения — показываются над полем поиска
+    private lateinit var freqRow: LinearLayout
+    private var launchCounts: Map<String, Int> = emptyMap()
+    private var launchCountsAt = 0L
     private val ticker = object : Runnable {
         override fun run() {
             applyFilter()
@@ -158,6 +162,12 @@ class MainActivity : Activity() {
         }
 
         root.addView(listView, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        freqRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(6), dp(12), 0)
+        }
+        root.addView(freqRow, LinearLayout.LayoutParams(MATCH, WRAP))
         root.addView(search, LinearLayout.LayoutParams(MATCH, WRAP).apply {
             setMargins(dp(16), dp(8), dp(16), dp(12))
         })
@@ -365,9 +375,14 @@ class MainActivity : Activity() {
     private fun reload() {
         io.execute {
             val list = try { AppRepository.load(this) } catch (e: Exception) { emptyList() }
+            val counts = if (System.currentTimeMillis() - launchCountsAt > 15 * 60_000L) {
+                try { AppRepository.launchCounts(this) } catch (_: Exception) { null }
+            } else null
             main.post {
                 if (isDestroyed) return@post
+                if (counts != null) { launchCounts = counts; launchCountsAt = System.currentTimeMillis() }
                 apps = list
+                renderFreq()
                 applyFilter()
                 mini.refresh(apps)
             }
@@ -1079,8 +1094,31 @@ class MainActivity : Activity() {
     }
 
     /** Пока идёт поиск (курсор в поле или есть текст) — шапка скрыта, результаты сразу сверху. */
+    /** Чипы «частых» приложений над поиском. */
+    private fun renderFreq() {
+        freqRow.removeAllViews()
+        val hidden = Prefs.hidden(this)
+        val top = apps.filter { !it.otherProfile && it.key !in hidden && (launchCounts[it.pkg] ?: 0) > 0 }
+            .distinctBy { it.pkg }
+            .sortedByDescending { launchCounts[it.pkg] ?: 0 }
+            .take(3)
+        for (e in top) {
+            freqRow.addView(label(e.label, 14f, Color.WHITE, Ui.REGULAR).apply {
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(10), dp(9), dp(10), dp(9))
+                background = GradientDrawable().apply {
+                    setColor(Ui.FIELD); cornerRadius = dp(18).toFloat()
+                }
+                setOnClickListener { launch(e) }
+            }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+    }
+
     private fun updateSearchMode() {
         val searching = search.hasFocus() || search.text.isNotEmpty()
+        freqRow.visibility = if (searching && freqRow.childCount > 0) View.VISIBLE else View.GONE
         val v = if (searching) View.GONE else View.VISIBLE
         if (headerContent.visibility != v) {
             headerContent.visibility = v

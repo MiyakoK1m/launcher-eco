@@ -80,6 +80,30 @@ object AppRepository {
         return usageSince(ctx, start)
     }
 
+    /**
+     * Сколько раз за последние [days] дней открывали каждое приложение
+     * (переход из другого приложения в это — один запуск).
+     */
+    fun launchCounts(ctx: Context, days: Int = 7): Map<String, Int> {
+        if (!hasUsageAccess(ctx)) return emptyMap()
+        val usm = ctx.getSystemService(UsageStatsManager::class.java)
+        val now = System.currentTimeMillis()
+        val events = usm.queryEvents(now - days * 86_400_000L, now) ?: return emptyMap()
+        val counts = HashMap<String, Int>()
+        val e = UsageEvents.Event()
+        var last = ""
+        while (events.hasNextEvent()) {
+            events.getNextEvent(e)
+            if (e.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
+            val pkg = e.packageName
+            if (pkg != last) {
+                counts[pkg] = (counts[pkg] ?: 0) + 1
+                last = pkg
+            }
+        }
+        return counts
+    }
+
     fun usageSince(ctx: Context, start: Long): Map<String, Long> {
         val usm = ctx.getSystemService(UsageStatsManager::class.java)
         val now = System.currentTimeMillis()
