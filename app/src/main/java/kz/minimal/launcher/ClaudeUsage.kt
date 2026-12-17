@@ -28,16 +28,35 @@ object ClaudeUsage {
 
     class Req(val cookie: String, val ua: String)
 
-    fun loggedIn(): Boolean = try {
+    private const val STORE = "claude_cookie"
+
+    /** Вошёл ли пользователь во встроенном браузере (для экрана входа). */
+    fun webLoggedIn(): Boolean = try {
         CookieManager.getInstance().getCookie(BASE)?.contains("sessionKey=") == true
     } catch (_: Exception) {
         false
     }
 
-    /** Вызывать на главном потоке: собирает cookie и User-Agent встроенного браузера. */
-    fun request(ctx: Context): Req? {
+    /** Сессия есть в хранилище приложения или в браузере. */
+    fun loggedIn(ctx: Context): Boolean =
+        SecureStore.get(ctx, STORE)?.contains("sessionKey=") == true || webLoggedIn()
+
+    /** Сохранить сессию из встроенного браузера в зашифрованное хранилище приложения. */
+    fun saveFromWebView(ctx: Context) {
         val cookie = try { CookieManager.getInstance().getCookie(BASE) } catch (_: Exception) { null }
+        if (cookie != null && cookie.contains("sessionKey=")) SecureStore.put(ctx, STORE, cookie)
+    }
+
+    /** Вызывать на главном потоке: берёт сессию из хранилища приложения (или из браузера). */
+    fun request(ctx: Context): Req? {
+        var cookie = SecureStore.get(ctx, STORE)
+        if (cookie == null || !cookie.contains("sessionKey=")) {
+            // старые версии хранили вход только в браузере — переносим
+            saveFromWebView(ctx)
+            cookie = SecureStore.get(ctx, STORE)
+        }
         if (cookie == null || !cookie.contains("sessionKey=")) return null
+        restoreToWebView(cookie)
         val ua = try {
             WebSettings.getDefaultUserAgent(ctx)
         } catch (_: Exception) {
@@ -61,13 +80,13 @@ object ClaudeUsage {
         return try {
             var org = Prefs.claudeOrg(ctx)
             if (org.isEmpty()) {
-                val (code, body) = Http.get("$BASE/api/organizations", headers)
+                val (code, body) = getAndKeepCookies(ctx, "$BASE/api/organizations", headers)
                 if (code == 401 || code == 403) return Status.AUTH
                 if (code != 200) return Status.NETWORK
                 org = pickOrg(JSONArray(body)) ?: return Status.AUTH
                 Prefs.setClaudeOrg(ctx, org)
             }
-            val (code, body) = Http.get("$BASE/api/organizations/$org/usage", headers)
+            val (code, body) = getAndKeepCookies(ctx, "$BASE/api/organizations/$org/usage", headers)
             when (code) {
                 200 -> {}
                 401, 403 -> return Status.AUTH
@@ -98,7 +117,64 @@ object ClaudeUsage {
         null
     }
 
+    /**
+     * Запрос к claude.ai, который сохраняет обновлённые сайтом cookie (Set-Cookie):
+     * сайт периодически продлевает сессию, и без этого вход «протухал».
+     */
+    private fun getAndKeepCookies(ctx: Context, url: String, headers: Map<String, String>): Pair<Int, String> {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 10_000
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            val code = c.responseCode
+            val body = (if (code in 200..299) c.inputStream else c.errorStream)
+                ?.bufferedReader()?.use { it.readText() } ?: ""
+            val setCookies = c.headerFields.entries
+                .filter { it.key != null && it.key.equals("Set-Cookie", ignoreCase = true) }
+                .flatMap { it.value }
+            if (setCookies.isNotEmpty() && code in 200..299) mergeCookies(ctx, setCookies)
+            return code to body
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private fun mergeCookies(ctx: Context, setCookies: List<String>) {
+        val current = SecureStore.get(ctx, STORE) ?: return
+        val map = LinkedHashMap<String, String>()
+        current.split(";").map { it.trim() }.filter { it.contains("=") }.forEach {
+            map[it.substringBefore("=")] = it.substringAfter("=")
+        }
+        for (sc in setCookies) {
+            val first = sc.substringBefore(";").trim()
+            if (!first.contains("=")) continue
+            val name = first.substringBefore("=")
+            val value = first.substringAfter("=")
+            val expired = sc.contains("Max-Age=0", ignoreCase = true) || value.isEmpty()
+            if (expired) map.remove(name) else map[name] = value
+        }
+        if (map.containsKey("sessionKey")) {
+            val merged = map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+            SecureStore.put(ctx, STORE, merged)
+        }
+    }
+
+    /** Если браузер «забыл» вход — возвращаем cookie из хранилища приложения. */
+    private fun restoreToWebView(cookie: String) {
+        try {
+            val cm = CookieManager.getInstance()
+            if (cm.getCookie(BASE)?.contains("sessionKey=") == true) return
+            cookie.split(";").map { it.trim() }.filter { it.contains("=") }.forEach {
+                cm.setCookie(BASE, "$it; Domain=.claude.ai; Path=/; Secure")
+            }
+            cm.flush()
+        } catch (_: Exception) {
+        }
+    }
+
     fun logout(ctx: Context) {
+        SecureStore.remove(ctx, STORE)
         CookieManager.getInstance().removeAllCookies(null)
         CookieManager.getInstance().flush()
         Prefs.setClaudeOrg(ctx, "")

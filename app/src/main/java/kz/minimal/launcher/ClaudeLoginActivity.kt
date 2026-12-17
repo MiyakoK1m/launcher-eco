@@ -36,7 +36,7 @@ class ClaudeLoginActivity : Activity() {
         bar.addView(label("Готово", 16f, Ui.ACCENT, Ui.MEDIUM).apply {
             setPadding(dp(16), dp(8), 0, dp(8))
             setOnClickListener {
-                if (ClaudeUsage.loggedIn()) finishOk() else toast("Вход ещё не выполнен")
+                if (ClaudeUsage.webLoggedIn()) finishOk() else toast("Вход ещё не выполнен")
             }
         })
         root.addView(bar)
@@ -47,7 +47,7 @@ class ClaudeLoginActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
                     if (url != null && !url.contains("/login") && !url.contains("/magic-link") &&
-                        ClaudeUsage.loggedIn()
+                        ClaudeUsage.webLoggedIn()
                     ) finishOk()
                 }
             }
@@ -62,6 +62,7 @@ class ClaudeLoginActivity : Activity() {
     private fun finishOk() {
         if (isFinishing) return
         CookieManager.getInstance().flush()
+        ClaudeUsage.saveFromWebView(this)      // копия сессии — в зашифрованное хранилище приложения
         Prefs.setClaudeOrg(this, "")
         Prefs.setClaudeCache(this, "")
         Prefs.setClaudeStatus(this, "")

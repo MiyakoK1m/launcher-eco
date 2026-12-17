@@ -334,7 +334,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
 
         val status = Prefs.claudeStatus(act)
         val lim = ClaudeUsage.cached(act)
-        val logged = ClaudeUsage.loggedIn()
+        val logged = ClaudeUsage.loggedIn(act)
 
         claudeBox.addView(act.label("Claude", 12f, Ui.DIM, Ui.MEDIUM))
         when {
@@ -356,7 +356,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
             }
         }
         claudeBox.setOnClickListener {
-            if (!ClaudeUsage.loggedIn() || Prefs.claudeStatus(act) == ClaudeUsage.Status.AUTH.name) openLogin()
+            if (!ClaudeUsage.loggedIn(act) || Prefs.claudeStatus(act) == ClaudeUsage.Status.AUTH.name) openLogin()
             else { act.toast("Обновляю лимиты…"); onChanged() }
         }
         claudeBox.setOnLongClickListener {
