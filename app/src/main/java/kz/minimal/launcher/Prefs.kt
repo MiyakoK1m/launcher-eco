@@ -22,6 +22,8 @@ object Prefs {
         p(c).edit().putString("widgets", ids.joinToString(",")).apply()
     fun widgetHeight(c: Context, id: Int) = p(c).getInt("wh_$id", -1)
     fun setWidgetHeight(c: Context, id: Int, dp: Int) = p(c).edit().putInt("wh_$id", dp).apply()
+    fun widgetSpan(c: Context, id: Int) = p(c).getInt("ws_$id", -1)
+    fun setWidgetSpan(c: Context, id: Int, span: Int) = p(c).edit().putInt("ws_$id", span).apply()
     fun pendingWidget(c: Context) = p(c).getInt("pending_widget", -1)
     fun setPendingWidget(c: Context, id: Int) = p(c).edit().putInt("pending_widget", id).apply()
 

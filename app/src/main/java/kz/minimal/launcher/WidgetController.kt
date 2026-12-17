@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.os.Bundle
 import android.util.SizeF
+import android.view.View
 import android.view.ViewGroup
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -35,9 +36,36 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
     /** Перерисовать открытое окно «Виджеты» (если оно открыто). */
     private var onChanged: (() -> Unit)? = null
 
+    /**
+     * Сетка 4 ячейки в ширину: виджеты встают в ряд по своей ширине (1–4 ячейки),
+     * не поместившийся переносится в следующий ряд.
+     */
     fun restore() {
         box.removeAllViews()
-        for (id in Prefs.widgetIds(act)) addView(id)
+        var row: LinearLayout? = null
+        var used = 0
+        fun closeRow() {
+            val r = row ?: return
+            if (used in 1..3) r.addView(View(act), LinearLayout.LayoutParams(0, 1, (4 - used).toFloat()))
+        }
+        for (id in Prefs.widgetIds(act)) {
+            val info = mgr.getAppWidgetInfo(id)
+            if (info == null) { Prefs.setWidgetIds(act, Prefs.widgetIds(act) - id); continue }
+            val span = spanOf(id, info)
+            if (row == null || used + span > 4) {
+                closeRow()
+                row = LinearLayout(act).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    weightSum = 4f
+                }
+                box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { topMargin = act.dp(12) })
+                used = 0
+            }
+            addView(row!!, id, info, span)
+            used += span
+        }
+        closeRow()
     }
 
     // ---------- добавление ----------
@@ -128,7 +156,7 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
             if (added.isNotEmpty()) {
                 section("На главном экране")
                 for ((id, name, app) in added) {
-                    row(name, "$app · тап — высота и порядок", "−",
+                    row(name, "$app · ${mgr.getAppWidgetInfo(id)?.let { spanOf(id, it) } ?: 4}/4 · тап — ширина, высота, порядок", "−",
                         onSign = { remove(id); render() },
                         onTitle = { dialog?.dismiss(); actions(id) })
                 }
@@ -216,7 +244,7 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
     private fun commit(id: Int) {
         Prefs.setPendingWidget(act, -1)
         Prefs.setWidgetIds(act, Prefs.widgetIds(act) + id)
-        addView(id)
+        restore()
         mgr.getAppWidgetInfo(id)?.let { act.toast("Добавлено: ${it.loadLabel(act.packageManager)}") }
         onChanged?.invoke()
     }
@@ -229,12 +257,28 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
 
     // ---------- отображение ----------
 
-    private fun addView(id: Int) {
-        val info = mgr.getAppWidgetInfo(id)
-        if (info == null) {
-            Prefs.setWidgetIds(act, Prefs.widgetIds(act) - id)
-            return
-        }
+    private fun addView(row: LinearLayout, id: Int, info: AppWidgetProviderInfo, span: Int) {
+        val v = host.createView(act, id, info)
+        val d = act.resources.displayMetrics.density
+        val hDp = heightDp(id, info)
+        val fullDp = act.resources.displayMetrics.widthPixels / d - 32f
+        val wDp = fullDp * span / 4f
+        v.updateAppWidgetSize(Bundle(), listOf(SizeF(wDp, hDp.toFloat())))
+        row.addView(v, LinearLayout.LayoutParams(0, (hDp * d).toInt(), span.toFloat()).apply {
+            val gap = act.dp(4)
+            setMargins(gap, 0, gap, 0)
+        })
+    }
+
+    /** Ширина виджета в ячейках (1–4): сохранённая или по размеру, который просит сам виджет. */
+    fun spanOf(id: Int, info: AppWidgetProviderInfo): Int {
+        val saved = Prefs.widgetSpan(act, id)
+        if (saved in 1..4) return saved
+        if (info.targetCellWidth > 0) return info.targetCellWidth.coerceIn(1, 4)
+        val d = act.resources.displayMetrics.density
+        val cellPx = (act.resources.displayMetrics.widthPixels - 32 * d) / 4f
+        return Math.ceil((info.minWidth / cellPx).toDouble()).toInt().coerceIn(1, 4)
+    }
         val v = host.createView(act, id, info)
         val d = act.resources.displayMetrics.density
         val hDp = heightDp(id, info)
@@ -259,16 +303,38 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
     // ---------- управление ----------
 
     private fun actions(id: Int) {
-        val opts = arrayOf("Выше (+40 dp)", "Ниже (−40 dp)", "Переместить вверх", "Удалить", "← К списку виджетов")
+        val info = mgr.getAppWidgetInfo(id) ?: return
+        val span = spanOf(id, info)
+        val opts = arrayOf(
+            "Ширина: $span из 4 ячеек — изменить",
+            "Выше (+40 dp)", "Ниже (−40 dp)",
+            "Переместить раньше (влево / вверх)",
+            "Удалить", "← К списку виджетов",
+        )
         AlertDialog.Builder(act, Ui.DIALOG)
+            .setTitle(info.loadLabel(act.packageManager))
             .setItems(opts) { _, w ->
                 when (w) {
-                    0 -> { resize(id, 40); actions(id) }
-                    1 -> { resize(id, -40); actions(id) }
-                    2 -> moveUp(id)
-                    3 -> { remove(id); openManager() }
-                    4 -> openManager()
+                    0 -> spanDialog(id, span)
+                    1 -> { resize(id, 40); actions(id) }
+                    2 -> { resize(id, -40); actions(id) }
+                    3 -> { moveUp(id); actions(id) }
+                    4 -> { remove(id); openManager() }
+                    5 -> openManager()
                 }
+            }
+            .show()
+    }
+
+    private fun spanDialog(id: Int, current: Int) {
+        val names = arrayOf("1 ячейка — четверть ряда", "2 ячейки — половина", "3 ячейки", "4 ячейки — весь ряд")
+        AlertDialog.Builder(act, Ui.DIALOG)
+            .setTitle("Ширина виджета (ряд = 4 ячейки)")
+            .setSingleChoiceItems(names, current - 1) { d, i ->
+                Prefs.setWidgetSpan(act, id, i + 1)
+                d.dismiss()
+                restore()
+                actions(id)
             }
             .show()
     }
