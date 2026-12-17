@@ -26,6 +26,7 @@ import java.util.concurrent.Executors
 class BlockPicker(
     private val act: Activity,
     private val apps: List<AppEntry>,
+    preselected: Set<String> = emptySet(),
     private val onDone: (List<AppEntry>) -> Unit,
 ) {
     companion object {
@@ -33,7 +34,7 @@ class BlockPicker(
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
 
-    private val selected = LinkedHashSet<String>()
+    private val selected = LinkedHashSet<String>(preselected)
     private var week: Map<String, Long>? = null          // null — ещё считается
     private var useWeek = Prefs.blockPeriodWeek(act)
     private var query = ""

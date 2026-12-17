@@ -126,6 +126,10 @@ object Prefs {
     fun foldersJson(c: Context) = p(c).getString("folders", "[]") ?: "[]"
     fun setFoldersJson(c: Context, v: String) = p(c).edit().putString("folders", v).apply()
 
+    // Расписания блокировки
+    fun schedulesJson(c: Context) = p(c).getString("schedules", "[]") ?: "[]"
+    fun setSchedulesJson(c: Context, v: String) = p(c).edit().putString("schedules", v).commit()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

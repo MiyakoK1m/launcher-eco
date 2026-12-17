@@ -35,7 +35,7 @@ class LockService : Service() {
         private const val NOTIF_ID = 1
         private const val POLL_MS = 500L
 
-        fun needed(c: Context) = Prefs.lockEnabled(c) || Prefs.aodEnabled(c) || Blocker.anyActive(c)
+        fun needed(c: Context) = Prefs.lockEnabled(c) || Prefs.aodEnabled(c) || Blocker.anyActive(c) || Schedules.anyEnabled(c)
 
         fun sync(c: Context) {
             val i = Intent(c, LockService::class.java)
@@ -56,7 +56,15 @@ class LockService : Service() {
 
     private val poll = object : Runnable {
         override fun run() {
-            if (!Blocker.anyActive(this@LockService)) {
+            val active = Blocker.anyActive(this@LockService)
+            if (!active && Schedules.anyEnabled(this@LockService)) {
+                // есть расписания, но сейчас ничего не действует — проверяем редко
+                Missed.flushIfDone(this@LockService)
+                updateNotification()
+                main.postDelayed(this, 30_000)
+                return
+            }
+            if (!active) {
                 Missed.flushIfDone(this@LockService)
                 polling = false
                 updateNotification()
@@ -190,7 +198,7 @@ class LockService : Service() {
 
     private fun startPolling() {
         updateNotification()
-        if (polling || !Blocker.anyActive(this)) return
+        if (polling || (!Blocker.anyActive(this) && !Schedules.anyEnabled(this))) return
         polling = true
         lastQuery = System.currentTimeMillis() - 60_000
         main.post(poll)

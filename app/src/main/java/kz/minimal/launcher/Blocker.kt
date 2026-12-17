@@ -39,11 +39,30 @@ object Blocker {
         else b.until - System.currentTimeMillis()
 
     /** Действующие блоки; истёкшие удаляются. */
-    fun active(c: Context): Map<String, Block> {
+    /** Блоки «на время», поставленные вручную. */
+    private fun manual(c: Context): Map<String, Block> {
         val all = load(c)
         val live = all.filter { remaining(c, it) > 0 }
         if (live.size != all.size) save(c, live)
         return live.associateBy { it.pkg }
+    }
+
+    /** Все действующие блоки: ручные + по расписанию (берётся более поздний срок). */
+    fun active(c: Context): Map<String, Block> {
+        val map = manual(c).toMutableMap()
+        val sched = Schedules.activeBlocks(c)
+        if (sched.isEmpty()) return map
+        val now = System.currentTimeMillis()
+        val el = SystemClock.elapsedRealtime()
+        val boot = bootCount(c)
+        val never = neverBlock(c)
+        for ((pkg, until) in sched) {
+            if (pkg in never) continue
+            val b = Block(pkg, until, el + (until - now), boot)
+            val old = map[pkg]
+            if (old == null || remaining(c, old) < until - now) map[pkg] = b
+        }
+        return map
     }
 
     fun anyActive(c: Context) = active(c).isNotEmpty()
@@ -56,7 +75,7 @@ object Blocker {
         val el = SystemClock.elapsedRealtime()
         val boot = bootCount(c)
         val never = neverBlock(c)
-        val map = active(c).toMutableMap()
+        val map = manual(c).toMutableMap()
         for (p in pkgs) {
             if (p in never) continue
             val nb = Block(p, now + durationMs, el + durationMs, boot)

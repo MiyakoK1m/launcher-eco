@@ -1026,7 +1026,19 @@ class MainActivity : Activity() {
         openBlockPicker()
     }
 
+    /** «🔒 блок»: заблокировать сейчас или настроить расписания. */
     private fun openBlockPicker() {
+        val n = Schedules.list(this).size
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Блокировка")
+            .setItems(arrayOf("Заблокировать сейчас…", "Расписания" + if (n > 0) " ($n)" else "")) { _, i ->
+                if (i == 0) blockNowPicker()
+                else ScheduleUi(this, { apps }) { applyFilter() }.open()
+            }
+            .show()
+    }
+
+    private fun blockNowPicker() {
         val never = Blocker.neverBlock(this)
         val choices = apps.filter { !it.otherProfile && it.pkg !in never }.distinctBy { it.pkg }
         if (choices.isEmpty()) { toast("Список приложений ещё загружается"); return }
