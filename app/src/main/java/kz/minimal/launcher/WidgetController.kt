@@ -279,17 +279,6 @@ class WidgetController(private val act: Activity, private val box: LinearLayout)
         val cellPx = (act.resources.displayMetrics.widthPixels - 32 * d) / 4f
         return Math.ceil((info.minWidth / cellPx).toDouble()).toInt().coerceIn(1, 4)
     }
-        val v = host.createView(act, id, info)
-        val d = act.resources.displayMetrics.density
-        val hDp = heightDp(id, info)
-        val wDp = act.resources.displayMetrics.widthPixels / d - 32f
-        v.updateAppWidgetSize(Bundle(), listOf(SizeF(wDp, hDp.toFloat())))
-        box.addView(
-            v,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (hDp * d).toInt())
-                .apply { topMargin = (12 * d).toInt() }
-        )
-    }
 
     private fun heightDp(id: Int, info: AppWidgetProviderInfo): Int {
         val stored = Prefs.widgetHeight(act, id)
