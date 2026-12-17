@@ -122,6 +122,10 @@ object Prefs {
     fun tourDone(c: Context) = p(c).getBoolean("tour_done", false)
     fun setTourDone(c: Context, v: Boolean) = p(c).edit().putBoolean("tour_done", v).apply()
 
+    // Папки: [{"name": "...", "apps": ["key", ...]}]
+    fun foldersJson(c: Context) = p(c).getString("folders", "[]") ?: "[]"
+    fun setFoldersJson(c: Context, v: String) = p(c).edit().putString("folders", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

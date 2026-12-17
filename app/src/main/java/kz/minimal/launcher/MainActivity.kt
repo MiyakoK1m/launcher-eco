@@ -39,7 +39,8 @@ class MenuAction(val id: String, val title: String, val run: () -> Unit)
 
 /** Строки списка: приложение, пункт меню (*) или отступ после избранного. */
 sealed class Row {
-    class App(val e: AppEntry, val fav: Boolean) : Row()
+    class App(val e: AppEntry, val fav: Boolean, val indent: Boolean = false) : Row()
+    class FolderRow(val name: String, val apps: List<AppEntry>, val expanded: Boolean) : Row()
     class Action(val a: MenuAction) : Row()
     object Gap : Row()
     class Web(val engine: String, val query: String) : Row()
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     private var tBlock: View? = null
     private var tSort: View? = null
     private var tourRunning = false
+    private val openFolders = HashSet<String>()      // раскрытые папки
     // три самых частых приложения — показываются над полем поиска
     private lateinit var freqRow: LinearLayout
     private var launchCounts: Map<String, Int> = emptyMap()
@@ -125,6 +127,7 @@ class MainActivity : Activity() {
             setOnItemLongClickListener { _, v, pos, _ ->
                 when (val r = itemAt(pos)) {
                     is Row.App -> appMenu(v, r.e)
+                    is Row.FolderRow -> folderMenu(v, r.name)
                     is Row.Action -> actionMenu(v, r.a)
                     else -> {}
                 }
@@ -416,7 +419,19 @@ class MainActivity : Activity() {
             val byId = actions().associateBy { it.id }
             Prefs.favActions(this).mapNotNull { byId[it] }.forEach { rows += Row.Action(it) }
             if (rows.isNotEmpty()) rows += Row.Gap
-            sortApps(visible.filter { it.key !in favApps }).forEach { rows += Row.App(it, false) }
+            // папки (раскрываются по тапу), затем остальные приложения
+            val folders = Folders.list(this)
+            val inFolders = folders.flatMap { it.apps }.toSet()
+            for (f in folders) {
+                val members = sortApps(visible.filter { it.key in f.apps })
+                val open = f.name in openFolders
+                rows += Row.FolderRow(f.name, members, open)
+                if (open) {
+                    if (members.isEmpty()) rows += Row.Action(MenuAction("addto", "Добавить приложения в «${f.name}»") { folderAppsDialog(f.name) })
+                    members.forEach { rows += Row.App(it, it.key in favApps, indent = true) }
+                }
+            }
+            sortApps(visible.filter { it.key !in favApps && it.key !in inFolders }).forEach { rows += Row.App(it, false) }
         }
         blocks = Blocker.active(this)
         adapter.submit(rows)
@@ -434,6 +449,10 @@ class MainActivity : Activity() {
     private fun open(r: Row) {
         when (r) {
             is Row.App -> launch(r.e)
+            is Row.FolderRow -> {
+                if (!openFolders.add(r.name)) openFolders.remove(r.name)
+                applyFilter()
+            }
             is Row.Action -> r.a.run()
             is Row.Web -> WebSearch.open(this, r.engine, r.query)
             else -> {}
@@ -460,6 +479,8 @@ class MainActivity : Activity() {
             menu.add(0, 3, 2, "Удалить")
             val favs = Prefs.favApps(this@MainActivity)
             menu.add(0, 4, 3, if (e.key in favs) "Убрать из избранного *" else "В избранное *")
+            val inFolder = Folders.folderOf(this@MainActivity, e.key)
+            menu.add(0, 5, 4, if (inFolder != null) "Папка: $inFolder — изменить" else "В папку…")
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     1 -> try {
@@ -480,6 +501,7 @@ class MainActivity : Activity() {
                         Prefs.setFavApps(this@MainActivity, f)
                         applyFilter()
                     }
+                    5 -> pickFolder(e)
                 }
                 true
             }
@@ -513,7 +535,7 @@ class MainActivity : Activity() {
             val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(24), dp(11), dp(24), dp(11))
+                setPadding(dp(24), dp(11), dp(24), dp(11))   // отступ слева задаётся при показе
                 addView(label("*", 22f, Ui.ACCENT, Ui.LIGHT), LinearLayout.LayoutParams(dp(22), WRAP))
                 addView(label("", 22f).apply {
                     isSingleLine = true
@@ -529,6 +551,9 @@ class MainActivity : Activity() {
 
             when (item) {
                 is Row.Action -> {
+                    row.setPadding(dp(24), dp(11), dp(24), dp(11))
+                    star.text = "*"
+                    star.setTextColor(Ui.ACCENT)
                     star.visibility = View.VISIBLE
                     name.text = item.a.title
                     name.alpha = 1f
@@ -536,6 +561,7 @@ class MainActivity : Activity() {
                     right.text = ""
                 }
                 is Row.Web -> {
+                    row.setPadding(dp(24), dp(11), dp(24), dp(11))
                     star.visibility = View.GONE
                     name.text = "Искать «${item.query}»"
                     name.alpha = 1f
@@ -543,8 +569,23 @@ class MainActivity : Activity() {
                     right.setTextColor(Ui.DIM)
                     right.text = WebSearch.title(item.engine)
                 }
+                is Row.FolderRow -> {
+                    row.setPadding(dp(24), dp(11), dp(24), dp(11))
+                    star.visibility = View.VISIBLE
+                    star.text = if (item.expanded) "▾" else "▸"
+                    star.setTextColor(Ui.DIM)
+                    name.text = item.name
+                    name.alpha = 1f
+                    name.setTextColor(Color.WHITE)
+                    right.setTextColor(Ui.DIM)
+                    val total = formatUsage(item.apps.sumOf { it.usageMs })
+                    right.text = if (total.isEmpty()) "${item.apps.size}" else total
+                }
                 is Row.App -> {
                     val e = item.e
+                    row.setPadding(dp(if (item.indent) 48 else 24), dp(11), dp(24), dp(11))
+                    star.text = "*"
+                    star.setTextColor(Ui.ACCENT)
                     star.visibility = if (item.fav) View.VISIBLE else View.GONE
                     name.text = e.label
                     name.setTextColor(Color.WHITE)
@@ -589,6 +630,7 @@ class MainActivity : Activity() {
             },
             MenuAction("lockdays", "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
             MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
+            MenuAction("newfolder", "Новая папка") { newFolderDialog { name -> folderAppsDialog(name) } },
             MenuAction("favs", "Настроить избранное *") { favDialog() },
             MenuAction("tour", "Обучение: куда нажимать") { startTour() },
             MenuAction("update", "Проверить обновления (версия ${Updater.currentVersion(this)})") { checkUpdate(silent = false) },
@@ -789,6 +831,110 @@ class MainActivity : Activity() {
                 Prefs.setLockDays(this, opts[i]); d.dismiss()
             }
             .show()
+    }
+
+    // ================= папки =================
+
+    private fun nameDialog(title: String, initial: String, onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(initial)
+            setSelection(initial.length)
+            isSingleLine = true
+            setTextColor(Color.WHITE)
+            hint = "Например: Работа"
+            setHintTextColor(Ui.DIM)
+        }
+        val box = LinearLayout(this).apply {
+            setPadding(dp(20), dp(8), dp(20), 0)
+            addView(input, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("Готово") { _, _ -> onOk(input.text.toString().trim()) }
+            .setNegativeButton("Отмена", null)
+            .show()
+        input.requestFocus()
+    }
+
+    private fun newFolderDialog(onCreated: (String) -> Unit) {
+        nameDialog("Новая папка", "") { name ->
+            if (Folders.create(this, name)) { openFolders += name; applyFilter(); onCreated(name) }
+            else toast(if (name.isBlank()) "Введите название" else "Папка «$name» уже есть")
+        }
+    }
+
+    /** Долгое нажатие на приложение → «В папку…». */
+    private fun pickFolder(e: AppEntry) {
+        val names = Folders.list(this).map { it.name }
+        val current = Folders.folderOf(this, e.key)
+        val items = names.map { if (it == current) "✓  $it" else it } +
+            listOf("+ Новая папка…") + if (current != null) listOf("Убрать из папки") else emptyList()
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Папка для «${e.label}»")
+            .setItems(items.toTypedArray()) { _, i ->
+                when {
+                    i < names.size -> { Folders.move(this, e.key, names[i]); applyFilter() }
+                    i == names.size -> newFolderDialog { name -> Folders.move(this, e.key, name); applyFilter() }
+                    else -> { Folders.move(this, e.key, null); applyFilter() }
+                }
+            }
+            .show()
+    }
+
+    /** Отметить, какие приложения лежат в папке. */
+    private fun folderAppsDialog(folder: String) {
+        val hidden = Prefs.hidden(this)
+        val f = Folders.list(this).firstOrNull { it.name == folder } ?: return
+        val others = Folders.list(this).filter { it.name != folder }
+        val candidates = apps.filter { !it.otherProfile && it.key !in hidden }.distinctBy { it.key }
+            .sortedWith(compareBy<AppEntry, String>(Collator.getInstance()) { it.label })
+        val labels = candidates.map { a ->
+            val other = others.firstOrNull { a.key in it.apps }?.name
+            if (other != null) "${a.label}   · в «$other»" else a.label
+        }.toTypedArray()
+        val checked = BooleanArray(candidates.size) { candidates[it].key in f.apps }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Приложения в «$folder»")
+            .setMultiChoiceItems(labels, checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Готово") { _, _ ->
+                Folders.setApps(this, folder, candidates.filterIndexed { i, _ -> checked[i] }.map { it.key })
+                openFolders += folder
+                applyFilter()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
+    /** Долгое нажатие на папку. */
+    private fun folderMenu(anchor: View, folder: String) {
+        PopupMenu(this, anchor, Gravity.END).apply {
+            menu.add(0, 1, 0, "Приложения в папке…")
+            menu.add(0, 2, 1, "Переименовать")
+            menu.add(0, 3, 2, "Переместить выше")
+            menu.add(0, 4, 3, "Удалить папку")
+            menu.add(0, 5, 4, "Новая папка")
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    1 -> folderAppsDialog(folder)
+                    2 -> nameDialog("Переименовать папку", folder) { new ->
+                        val wasOpen = openFolders.remove(folder)
+                        if (Folders.rename(this@MainActivity, folder, new)) { if (wasOpen) openFolders += new; applyFilter() }
+                        else { if (wasOpen) openFolders += folder; toast("Такое название уже есть") }
+                    }
+                    3 -> { Folders.moveUp(this@MainActivity, folder); applyFilter() }
+                    4 -> AlertDialog.Builder(this@MainActivity, Ui.DIALOG)
+                        .setTitle("Удалить папку «$folder»?")
+                        .setMessage("Приложения не удаляются — они вернутся в общий список.")
+                        .setPositiveButton("Удалить") { _, _ -> Folders.delete(this@MainActivity, folder); openFolders.remove(folder); applyFilter() }
+                        .setNegativeButton("Отмена", null)
+                        .show()
+                    5 -> newFolderDialog { name -> folderAppsDialog(name) }
+                }
+                true
+            }
+            show()
+        }
     }
 
     private fun hiddenDialog() {
@@ -1146,7 +1292,7 @@ class MainActivity : Activity() {
             Tour.Step({ tSort }, "Сортировка",
                 "Переключает список: по времени использования за сегодня или по алфавиту."),
             Tour.Step({ firstApp() }, "Приложения",
-                "Тап — открыть. Долгое нажатие — «В избранное *» (закрепить наверху), скрыть, удалить или открыть сведения о приложении."),
+                "Тап — открыть. Долгое нажатие — «В избранное *» (закрепить наверху), «В папку…», скрыть, удалить или открыть сведения о приложении. Папка раскрывается тапом, долгое нажатие на папку — переименовать, наполнить, удалить."),
             Tour.Step({ search }, "Поиск",
                 "Начните печатать — останутся только подходящие приложения и строка «Искать в Google». «Перейти» на клавиатуре открывает первое найденное."),
             Tour.Step({ null }, "Экран блокировки и AOD",
