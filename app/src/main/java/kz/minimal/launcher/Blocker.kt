@@ -21,16 +21,6 @@ data class Block(
 
 object Blocker {
 
-    /** «Строгий режим»: закрывает пути обхода — настройки, магазины, установщик. */
-    val STRICT_PKGS = setOf(
-        "com.android.settings",
-        "com.android.vending",
-        "com.sec.android.app.samsungapps",
-        "com.google.android.packageinstaller",
-        "com.android.packageinstaller",
-        "com.samsung.android.forest",
-    )
-
     /** Эти приложения нельзя заблокировать никогда (звонки, экстренная помощь). */
     fun neverBlock(c: Context): Set<String> {
         val dialer = try { c.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Exception) { null }

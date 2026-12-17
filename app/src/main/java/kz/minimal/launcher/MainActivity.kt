@@ -1011,27 +1011,18 @@ class MainActivity : Activity() {
     private fun confirmBlock(picked: List<AppEntry>, ms: Long) {
         val until = java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault())
             .format(java.util.Date(System.currentTimeMillis() + ms))
-        val strict = android.widget.CheckBox(this).apply {
-            text = "Строгий режим: заблокировать также Настройки, Play Маркет и Galaxy Store, чтобы блок нельзя было обойти (удаление, отключение разрешений). Шторка уведомлений и звонки работают."
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            setPadding(dp(8), 0, 0, 0)
-        }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), 0)
             addView(label(picked.joinToString(", ") { it.label }, 15f, Ui.DIM, Ui.REGULAR).apply {
-                setPadding(0, 0, 0, dp(16))
+                setPadding(0, 0, 0, dp(8))
             })
-            addView(strict)
         }
         AlertDialog.Builder(this, Ui.DIALOG)
             .setTitle("Заблокировать до $until?\nОтменить будет нельзя.")
             .setView(box)
             .setPositiveButton("Заблокировать") { _, _ ->
-                val pkgs = picked.map { it.pkg }.toMutableSet()
-                if (strict.isChecked) pkgs += Blocker.STRICT_PKGS
-                Blocker.add(this, pkgs, ms)
+                Blocker.add(this, picked.map { it.pkg }, ms)
                 NotifBlocker.sweepNow()
                 LockService.sync(this)
                 applyFilter()
