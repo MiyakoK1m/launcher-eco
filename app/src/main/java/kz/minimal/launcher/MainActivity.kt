@@ -51,6 +51,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_CAL = 11
         private const val REQ_HOME = 12
+        private const val REQ_UNINSTALL = 13
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     }
@@ -75,6 +76,8 @@ class MainActivity : Activity() {
     private var tSort: View? = null
     private var tourRunning = false
     private val openFolders = HashSet<String>()      // раскрытые папки
+    private val uninstallQueue = ArrayDeque<String>()
+    private var uninstallTotal = 0
     // три самых частых приложения — показываются над полем поиска
     private lateinit var freqRow: LinearLayout
     private var launchCounts: Map<String, Int> = emptyMap()
@@ -265,6 +268,7 @@ class MainActivity : Activity() {
         }
         refreshSetup()
         if (requestCode == MiniPanel.REQ_CLAUDE) mini.refresh(apps, force = true)
+        if (requestCode == REQ_UNINSTALL) nextUninstall()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -630,6 +634,9 @@ class MainActivity : Activity() {
             },
             MenuAction("lockdays", "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
             MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
+            MenuAction("groups", "Приложения по группам и удаление") {
+                AppGroups.open(this, apps) { list -> startUninstall(list.map { it.pkg }) }
+            },
             MenuAction("newfolder", "Новая папка") { newFolderDialog { name -> folderAppsDialog(name) } },
             MenuAction("favs", "Настроить избранное *") { favDialog() },
             MenuAction("tour", "Обучение: куда нажимать") { startTour() },
@@ -934,6 +941,40 @@ class MainActivity : Activity() {
                 true
             }
             show()
+        }
+    }
+
+    // ================= массовое удаление =================
+
+    private fun startUninstall(pkgs: List<String>) {
+        uninstallQueue.clear()
+        uninstallQueue.addAll(pkgs)
+        uninstallTotal = pkgs.size
+        nextUninstall()
+    }
+
+    /** Удаляем по одному: Android показывает своё подтверждение на каждое приложение. */
+    @Suppress("DEPRECATION")
+    private fun nextUninstall() {
+        // приложение могло попасть в блок, пока шла очередь — такие пропускаем
+        while (uninstallQueue.isNotEmpty() && Blocker.blockOf(this, uninstallQueue.first()) != null) {
+            uninstallQueue.removeFirst()
+        }
+        if (uninstallQueue.isEmpty()) {
+            if (uninstallTotal > 0) toast("Готово")
+            uninstallTotal = 0
+            reload()
+            return
+        }
+        val pkg = uninstallQueue.removeFirst()
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:$pkg"))
+                    .putExtra(Intent.EXTRA_RETURN_RESULT, true),
+                REQ_UNINSTALL
+            )
+        } catch (_: Exception) {
+            nextUninstall()
         }
     }
 
