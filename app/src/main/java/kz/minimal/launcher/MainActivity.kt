@@ -238,6 +238,8 @@ class MainActivity : Activity() {
         super.onStop()
         try { widgets.host.stopListening() } catch (_: Exception) {}
         if (search.text.isNotEmpty()) search.setText("")
+        // ушли из лаунчера (запустили приложение, экран погас) — папки сворачиваются
+        if (openFolders.isNotEmpty()) { openFolders.clear(); applyFilter() }
     }
 
     override fun onDestroy() {
@@ -253,6 +255,8 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         search.setText("")
         hideKeyboard()
+        openFolders.clear()
+        applyFilter()
         listView.setSelection(0)
     }
 
@@ -454,7 +458,10 @@ class MainActivity : Activity() {
         when (r) {
             is Row.App -> launch(r.e)
             is Row.FolderRow -> {
-                if (!openFolders.add(r.name)) openFolders.remove(r.name)
+                // открыта может быть только одна папка: остальные сворачиваются
+                val wasOpen = r.name in openFolders
+                openFolders.clear()
+                if (!wasOpen) openFolders.add(r.name)
                 applyFilter()
             }
             is Row.Action -> r.a.run()
@@ -866,7 +873,7 @@ class MainActivity : Activity() {
 
     private fun newFolderDialog(onCreated: (String) -> Unit) {
         nameDialog("Новая папка", "") { name ->
-            if (Folders.create(this, name)) { openFolders += name; applyFilter(); onCreated(name) }
+            if (Folders.create(this, name)) { openFolders.clear(); openFolders += name; applyFilter(); onCreated(name) }
             else toast(if (name.isBlank()) "Введите название" else "Папка «$name» уже есть")
         }
     }
@@ -906,7 +913,7 @@ class MainActivity : Activity() {
             .setMultiChoiceItems(labels, checked) { _, i, c -> checked[i] = c }
             .setPositiveButton("Готово") { _, _ ->
                 Folders.setApps(this, folder, candidates.filterIndexed { i, _ -> checked[i] }.map { it.key })
-                openFolders += folder
+                openFolders.clear(); openFolders += folder
                 applyFilter()
             }
             .setNegativeButton("Отмена", null)
