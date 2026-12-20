@@ -16,7 +16,10 @@ import java.util.Locale
 /** Общая отрисовка календаря для обоев экрана блокировки и для AOD — чтобы они выглядели одинаково. */
 object CalendarRenderer {
 
-    class Data(val month: Calendar, val today: Long, val dots: Set<Long>, val events: List<CalEvent>)
+    class Data(
+        val month: Calendar, val today: Long, val dots: Set<Long>, val events: List<CalEvent>,
+        val weather: String = "",          // строка погоды для AOD — та же, что в мини-виджете
+    )
 
     /** Загрузка данных (фоновый поток). */
     fun load(ctx: Context): Data {
@@ -61,6 +64,11 @@ object CalendarRenderer {
             val now = Date()
             c.drawText(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), width / 2f, height * 0.20f, clockP)
             c.drawText(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now).cap(), width / 2f, height * 0.20f + 30 * d, dateP)
+            if (data.weather.isNotEmpty()) {
+                val wP = paint(15f, 0xFFB0B0B0.toInt(), regular).apply { textAlign = Paint.Align.CENTER }
+                val t = TextUtils.ellipsize(data.weather, wP, width - 56 * d, TextUtils.TruncateAt.END).toString()
+                c.drawText(t, width / 2f, height * 0.20f + 58 * d, wP)
+            }
         }
 
         val left = 28 * d
