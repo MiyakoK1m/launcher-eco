@@ -205,10 +205,7 @@ class AodActivity : Activity() {
 
     private fun refresh() {
         io.execute {
-            val base = CalendarRenderer.load(this)
-            // погода — из того же источника, что мини-виджет на главном экране (кэш 30 мин)
-            val weather = try { MiniData.weather(this, false) } catch (_: Exception) { "" }
-            val data = CalendarRenderer.Data(base.month, base.today, base.dots, base.events, weather)
+            val data = CalendarRenderer.loadWithWeather(this)
             main.post { if (!isDestroyed) content.setData(data) }
         }
     }

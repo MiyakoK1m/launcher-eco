@@ -84,7 +84,7 @@ class CalendarWallpaper : WallpaperService() {
 
         private fun drawFrame() {
             if (width == 0 || height == 0) return
-            val data = CalendarRenderer.load(this@CalendarWallpaper)
+            val data = CalendarRenderer.loadWithWeather(this@CalendarWallpaper)
             val holder = surfaceHolder
             var c: Canvas? = null
             try {
