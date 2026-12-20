@@ -652,6 +652,9 @@ class MainActivity : Activity() {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
                 applyStatusBarPref()
             },
+            MenuAction("weathersrc", "Погода: ${WeatherSource.label(this)}") {
+                WeatherSource.chooseDialog(this) { mini.refresh(apps, force = true); applyFilter() }
+            },
             MenuAction("websearch", "Поиск в интернете: ${WebSearch.label(this)}") { WebSearch.chooseDialog(this) { applyFilter() } },
             MenuAction("settings", "Настройки телефона") { safeStart(Intent(Settings.ACTION_SETTINGS)) },
         )

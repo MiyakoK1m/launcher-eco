@@ -130,6 +130,14 @@ object Prefs {
     fun schedulesJson(c: Context) = p(c).getString("schedules", "[]") ?: "[]"
     fun setSchedulesJson(c: Context, v: String) = p(c).edit().putString("schedules", v).commit()
 
+    // Погода из приложения: пакет-источник ("" — Open-Meteo) и последний текст его уведомления
+    fun weatherSource(c: Context) = p(c).getString("w_src", "") ?: ""
+    fun setWeatherSource(c: Context, v: String) = p(c).edit().putString("w_src", v).apply()
+    fun weatherAppText(c: Context) = p(c).getString("w_app_text", "") ?: ""
+    fun weatherAppAt(c: Context) = p(c).getLong("w_app_at", 0L)
+    fun setWeatherApp(c: Context, text: String, at: Long) =
+        p(c).edit().putString("w_app_text", text).putLong("w_app_at", at).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

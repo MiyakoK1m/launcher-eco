@@ -56,12 +56,16 @@ class NotifBlocker : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        WeatherSource.onNotification(this, sbn)
         handle(sbn, count = true)
         Missed.flushIfDone(this)
     }
 
     private fun sweep() {
-        activeNotifications?.forEach { handle(it, count = false) }
+        activeNotifications?.forEach {
+            WeatherSource.onNotification(this, it)
+            handle(it, count = false)
+        }
     }
 
     private fun handle(sbn: StatusBarNotification, count: Boolean) {

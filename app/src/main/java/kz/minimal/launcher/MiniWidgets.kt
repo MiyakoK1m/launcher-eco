@@ -103,6 +103,7 @@ object MiniData {
 
     /** Open-Meteo: бесплатно и без ключа. Кэш 30 минут. Город — по геолокации, иначе Алматы. */
     fun weather(ctx: Context, force: Boolean): String {
+        WeatherSource.appText(ctx)?.let { return it }      // выбрано погодное приложение
         val cached = Prefs.weatherText(ctx)
         if (!force && cached.isNotEmpty() && System.currentTimeMillis() - Prefs.weatherAt(ctx) < 30 * 60_000L) {
             return cached
@@ -282,6 +283,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, act.dp(3), 0, act.dp(3))
                 setOnClickListener { onTap(t) }
+                if (t == MiniType.WEATHER) setOnLongClickListener { WeatherSource.chooseDialog(act) { onChanged() }; true }
             }
             row.addView(act.label(t.short, 12f, Ui.DIM, Ui.REGULAR), LinearLayout.LayoutParams(act.dp(60), WRAP))
             row.addView(act.label(v, 15f, Color.WHITE, Ui.LIGHT).apply {
@@ -301,6 +303,11 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 act.safeStart(Intent(Intent.ACTION_VIEW, b.build()))
             }
             MiniType.WEATHER -> {
+                val src = WeatherSource.pkg(act)
+                if (src.isNotEmpty()) {
+                    act.packageManager.getLaunchIntentForPackage(src)?.let { act.safeStart(it) }
+                    return
+                }
                 if (act.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
                     act.toast("Разрешите геолокацию, чтобы погода была для вашего места (по умолчанию Алматы)")
                     act.requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), REQ_LOCATION)
