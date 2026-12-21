@@ -632,6 +632,7 @@ class MainActivity : Activity() {
             MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
             MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
             MenuAction("aodbright", "AOD: яркость — ${aodBrightLabel(Prefs.aodBrightness(this))}") { aodBrightnessDialog() },
+            MenuAction("energy", "Энергоотчёт: что тратит батарею") { Energy.show(this) },
             MenuAction("aodcheck", "AOD — проверка: почему не работает") { aodDiagnostics() },
             MenuAction("aodpreview", "AOD — предпросмотр") {
                 startActivity(Intent(this, AodActivity::class.java))

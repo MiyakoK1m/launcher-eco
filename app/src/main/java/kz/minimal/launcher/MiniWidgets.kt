@@ -119,6 +119,7 @@ object MiniData {
                     "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1",
                 lat, lon
             )
+            Energy.add(ctx, Energy.NET_WEATHER)
             val (code, body) = Http.get(url)
             if (code != 200) return cached.ifEmpty { "нет данных" }
             val js = JSONObject(body)

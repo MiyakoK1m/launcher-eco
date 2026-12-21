@@ -152,9 +152,23 @@ class AodActivity : Activity() {
         if (minutes > 0) main.postDelayed(timeout, minutes * 60_000L)
     }
 
+    private var shownAt = 0L
+
+    /** Учёт времени показа и яркости для энергоотчёта. */
+    private fun accountShown() {
+        if (shownAt == 0L) return
+        val ms = System.currentTimeMillis() - shownAt
+        shownAt = 0L
+        if (ms <= 0) return
+        val b = window.attributes.screenBrightness.let { if (it < 0) 0.5f else it }
+        Energy.add(this, Energy.AOD_MS, ms)
+        Energy.add(this, Energy.AOD_BRIGHT, (b * ms).toLong())
+    }
+
     override fun onResume() {
         super.onResume()
         visible = true
+        if (!ended && shownAt == 0L) shownAt = System.currentTimeMillis()
         hideBars()
         main.removeCallbacks(minuteTick)
         main.post(minuteTick)
@@ -162,6 +176,7 @@ class AodActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        accountShown()
         main.removeCallbacks(minuteTick)
     }
 
@@ -181,6 +196,7 @@ class AodActivity : Activity() {
     /** Завершить показ: прячем всё и даём системе погасить экран по таймауту. */
     private fun endAod() {
         if (ended) return
+        accountShown()
         ended = true
         Prefs.setAodSuppressed(this, true)      // не включать AOD снова, пока вы сами не включите экран
         content.visibility = View.INVISIBLE

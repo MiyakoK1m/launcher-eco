@@ -70,6 +70,7 @@ object ClaudeUsage {
 
     /** Фоновый поток. */
     fun refresh(ctx: Context, req: Req): Status {
+        Energy.add(ctx, Energy.NET_CLAUDE)
         val headers = mapOf(
             "Cookie" to req.cookie,
             "User-Agent" to req.ua,

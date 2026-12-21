@@ -30,6 +30,7 @@ object Updater {
 
     /** Фоновый поток. null — обновлений нет или GitHub недоступен. */
     fun check(c: Context): Info? {
+        Energy.add(c, Energy.NET_UPDATE)
         val (code, body) = Http.get(
             "https://api.github.com/repos/$REPO/releases/latest",
             mapOf("Accept" to "application/vnd.github+json", "User-Agent" to "MinimalLauncher")

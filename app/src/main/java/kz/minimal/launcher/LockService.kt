@@ -74,6 +74,7 @@ class LockService : Service() {
             try { checkForeground() } catch (_: Exception) {}
             pollCount++
             if (pollCount % 20 == 0) Missed.flushIfDone(this@LockService)   // примерно раз в 10 с
+            Energy.add(this@LockService, Energy.POLL_MS, POLL_MS)
             main.postDelayed(this, POLL_MS)
         }
     }
@@ -82,6 +83,7 @@ class LockService : Service() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    Energy.sleepStart(context)
                     stopPolling()
                     StepTracker.sample(context)
                     val wasAod = AodActivity.visible
@@ -98,6 +100,7 @@ class LockService : Service() {
                     startPolling()
                 }
                 Intent.ACTION_USER_PRESENT -> {
+                    Energy.sleepEnd(context)
                     Prefs.setAodSuppressed(context, false)
                     startPolling()
                 }
@@ -169,6 +172,7 @@ class LockService : Service() {
         val am = getSystemService(AudioManager::class.java)
         if (am.mode == AudioManager.MODE_IN_CALL || am.mode == AudioManager.MODE_IN_COMMUNICATION) return skip("идёт звонок")
         lastAodLaunch = System.currentTimeMillis()
+        Energy.add(c, Energy.AOD_LAUNCH)
         // Будим экран заранее: на Android 14+ одного флага активности бывает недостаточно.
         try {
             @Suppress("DEPRECATION")

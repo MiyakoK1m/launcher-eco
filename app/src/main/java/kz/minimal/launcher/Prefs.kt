@@ -138,6 +138,15 @@ object Prefs {
     fun setWeatherApp(c: Context, text: String, at: Long) =
         p(c).edit().putString("w_app_text", text).putLong("w_app_at", at).apply()
 
+    // Энергоотчёт
+    fun energyJson(c: Context) = p(c).getString("energy", "{}") ?: "{}"
+    fun setEnergyJson(c: Context, v: String) = p(c).edit().putString("energy", v).apply()
+    fun energySleepAt(c: Context) = p(c).getLong("en_sleep_at", 0L)
+    fun energySleepPct(c: Context) = p(c).getInt("en_sleep_pct", 0)
+    fun energySleepAod(c: Context) = p(c).getBoolean("en_sleep_aod", false)
+    fun setEnergySleep(c: Context, at: Long, pct: Int, aod: Boolean) =
+        p(c).edit().putLong("en_sleep_at", at).putInt("en_sleep_pct", pct).putBoolean("en_sleep_aod", aod).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)
