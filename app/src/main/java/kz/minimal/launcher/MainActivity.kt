@@ -625,35 +625,39 @@ class MainActivity : Activity() {
         return listOf(
             MenuAction("menu", "Меню") { mainMenu() },
             MenuAction("block", "Блокировка приложений") { startBlockFlow() },
+            MenuAction("blocknow", "Заблокировать сейчас…") { startBlockFlow(now = true) },
+            MenuAction("schedules", "Расписания блокировки (${Schedules.list(this).size})") {
+                ScheduleUi(this, { apps }) { applyFilter() }.open()
+            },
             MenuAction("widgets", "Виджеты приложений") { widgets.openManager() },
-            MenuAction("mini", "Мини-виджеты") { mini.configure() },
-            MenuAction("wallpaper", "Календарь на экране блокировки (отпечаток работает)") { setCalendarWallpaper() },
-            MenuAction("lock", if (lockOn) "Выключить экран поверх блокировки (без отпечатка)" else "Экран поверх блокировки (без отпечатка)") { toggleLock() },
-            MenuAction("aod", if (Prefs.aodEnabled(this)) "Выключить свой AOD" else "Включить свой AOD (вместо Samsung)") { toggleAod() },
+            MenuAction("mini", "Мини-виджеты: погода, музыка, Claude…") { mini.configure() },
+            MenuAction("wallpaper", "Календарь на экране блокировки — установить") { setCalendarWallpaper() },
+            MenuAction("lock", if (lockOn) "Старый режим «поверх блокировки» — выключить" else "Старый режим «поверх блокировки» (без отпечатка)") { toggleLock() },
+            MenuAction("aod", if (Prefs.aodEnabled(this)) "Свой AOD: включён — выключить" else "Свой AOD: выключен — включить") { toggleAod() },
             MenuAction("aodtime", "AOD: время показа — ${aodLabel(Prefs.aodMinutes(this))}") { aodTimeDialog() },
             MenuAction("aodbright", "AOD: яркость — ${aodBrightLabel(Prefs.aodBrightness(this))}") { aodBrightnessDialog() },
-            MenuAction("energy", "Энергоотчёт: что тратит батарею") { Energy.show(this) },
-            MenuAction("aodcheck", "AOD — проверка: почему не работает") { aodDiagnostics() },
-            MenuAction("aodpreview", "AOD — предпросмотр") {
+            MenuAction("energy", "Энергоотчёт: что тратит заряд") { Energy.show(this) },
+            MenuAction("aodcheck", "AOD: не появляется? Проверка") { aodDiagnostics() },
+            MenuAction("aodpreview", "AOD: предпросмотр") {
                 startActivity(Intent(this, AodActivity::class.java))
             },
-            MenuAction("lockpreview", "Экран блокировки — предпросмотр") {
+            MenuAction("lockpreview", "Старый режим: предпросмотр") {
                 startActivity(Intent(this, LockScreenActivity::class.java))
             },
-            MenuAction("lockdays", "Период событий на экране блокировки: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
+            MenuAction("lockdays", "События вперёд: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
             MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
-            MenuAction("groups", "Приложения по группам и удаление") {
+            MenuAction("groups", "Группы приложений и удаление") {
                 AppGroups.open(this, apps) { list -> startUninstall(list.map { it.pkg }) }
             },
             MenuAction("newfolder", "Новая папка") { newFolderDialog { name -> folderAppsDialog(name) } },
-            MenuAction("favs", "Настроить избранное *") { favDialog() },
+            MenuAction("favs", "Избранное * — что показывать вверху") { favDialog() },
             MenuAction("tour", "Обучение: куда нажимать") { startTour() },
-            MenuAction("update", "Проверить обновления (версия ${Updater.currentVersion(this)})") { checkUpdate(silent = false) },
-            MenuAction("statusbar", if (Prefs.hideStatusBar(this)) "Показать системную строку сверху" else "Скрыть системную строку сверху") {
+            MenuAction("update", "Обновления — версия ${Updater.currentVersion(this)}") { checkUpdate(silent = false) },
+            MenuAction("statusbar", if (Prefs.hideStatusBar(this)) "Системная строка: скрыта — показать" else "Системная строка: видна — скрыть") {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
                 applyStatusBarPref()
             },
-            MenuAction("weathersrc", "Погода: ${WeatherSource.label(this)}") {
+            MenuAction("weathersrc", "Источник погоды: ${WeatherSource.label(this)}") {
                 WeatherSource.chooseDialog(this) { mini.refresh(apps, force = true); applyFilter() }
             },
             MenuAction("websearch", "Поиск в интернете: ${WebSearch.label(this)}") { WebSearch.chooseDialog(this) { applyFilter() } },
@@ -661,11 +665,53 @@ class MainActivity : Activity() {
         )
     }
 
+    /** Раздел меню: название, подсказка «что внутри» и пункты (id из actions()). */
+    private class MenuGroup(val title: String, val hint: String, val ids: List<String>)
+
+    private fun menuGroups() = listOf(
+        MenuGroup("Главный экран", "виджеты, погода, поиск, избранное",
+            listOf("widgets", "mini", "weathersrc", "favs", "websearch", "statusbar")),
+        MenuGroup("Приложения", "папки, скрытые, группы и удаление",
+            listOf("newfolder", "hidden", "groups")),
+        MenuGroup("Экран блокировки и AOD", "календарь при блокировке, свой AOD",
+            listOf("wallpaper", "aod", "aodtime", "aodbright", "aodpreview", "aodcheck", "lockdays", "lock", "lockpreview")),
+        MenuGroup("Блокировка приложений", "заблокировать сейчас, расписания",
+            listOf("blocknow", "schedules")),
+        MenuGroup("Батарея", "что тратит заряд и как улучшить",
+            listOf("energy")),
+        MenuGroup("Система", "обновления, обучение, настройки телефона",
+            listOf("update", "tour", "settings")),
+    )
+
+    /** Две строки: крупное название и тусклая подсказка под ним. */
+    private fun twoLine(title: String, hint: String): CharSequence {
+        val sb = android.text.SpannableStringBuilder(title)
+        if (hint.isNotEmpty()) {
+            val start = sb.length
+            sb.append("\n").append(hint)
+            sb.setSpan(android.text.style.RelativeSizeSpan(0.78f), start, sb.length, 0)
+            sb.setSpan(android.text.style.ForegroundColorSpan(Ui.DIM), start, sb.length, 0)
+        }
+        return sb
+    }
+
+    /** ⚙ — сначала разделы, внутри — пункты. */
     private fun mainMenu() {
-        val items = actions().filter { it.id != "menu" }
+        val groups = menuGroups()
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Настройки")
+            .setItems(groups.map { twoLine(it.title, it.hint) }.toTypedArray()) { _, i -> openGroup(groups[i]) }
+            .show()
+    }
+
+    private fun openGroup(g: MenuGroup) {
+        val byId = actions().associateBy { it.id }
+        val items = g.ids.mapNotNull { byId[it] }
         val favs = Prefs.favActions(this)
         AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle(g.title)
             .setItems(items.map { (if (it.id in favs) "* " else "") + it.title }.toTypedArray()) { _, i -> items[i].run() }
+            .setNegativeButton("← Назад") { _, _ -> mainMenu() }
             .show()
     }
 
@@ -798,7 +844,7 @@ class MainActivity : Activity() {
             .setTitle("Яркость AOD")
             .setSingleChoiceItems(opts.map { aodBrightLabel(it) }.toTypedArray(), Prefs.aodBrightness(this)) { d, i ->
                 Prefs.setAodBrightness(this, opts[i]); applyFilter(); d.dismiss()
-                toast("Посмотреть: ⚙ → «AOD — предпросмотр»")
+                toast("Посмотреть: ⚙ → Экран блокировки и AOD → «AOD: предпросмотр»")
             }
             .show()
     }
@@ -1052,7 +1098,8 @@ class MainActivity : Activity() {
 
     // ================= блокировка приложений =================
 
-    private fun startBlockFlow() {
+    private fun startBlockFlow(now: Boolean = false) {
+        blockNowDirect = now
         if (!AppRepository.hasUsageAccess(this) || !Settings.canDrawOverlays(this)) {
             AlertDialog.Builder(this, Ui.DIALOG)
                 .setTitle("Нужны два разрешения")
@@ -1078,8 +1125,11 @@ class MainActivity : Activity() {
         openBlockPicker()
     }
 
+    private var blockNowDirect = false
+
     /** «🔒 блок»: заблокировать сейчас или настроить расписания. */
     private fun openBlockPicker() {
+        if (blockNowDirect) { blockNowDirect = false; blockNowPicker(); return }
         val n = Schedules.list(this).size
         AlertDialog.Builder(this, Ui.DIALOG)
             .setTitle("Блокировка")
@@ -1346,11 +1396,11 @@ class MainActivity : Activity() {
             Tour.Step({ tDate }, "Дата",
                 "Тап по дате открывает календарь."),
             Tour.Step({ tGear }, "Настройки ⚙",
-                "Всё управление здесь: мини-виджеты, виджеты приложений, календарь на экране блокировки, свой AOD, скрытые приложения, обновления и это обучение."),
+                "Настройки разложены по разделам: Главный экран, Приложения, Экран блокировки и AOD, Блокировка приложений, Батарея, Система. Под каждым — подсказка, что внутри."),
             Tour.Step({ mini.claudeBox.takeIf { it.isShown } }, "Лимиты Claude",
                 "Сколько использовано за 5 часов и за неделю. Нажмите «войти →» и войдите по email. Долгое нажатие — обновить или выйти."),
             Tour.Step({ mini.lines.takeIf { it.isShown && it.childCount > 0 } }, "Мини-виджеты",
-                "Ближайшее событие, погода, заряд и шаги, экранное время, музыка. Тап открывает нужное приложение. У музыки долгое нажатие — выбрать плеер. Убрать или переставить: ⚙ → «Мини-виджеты»."),
+                "Ближайшее событие, погода, заряд и шаги, экранное время, музыка. Тап открывает нужное приложение. У музыки долгое нажатие — выбрать плеер. Убрать или переставить: ⚙ → Главный экран → «Мини-виджеты»."),
             Tour.Step({ tBlock }, "Блокировка приложений",
                 "Выберите приложения и срок — до 18:00, на 2 часа и т.д. Снять блок раньше нельзя, уведомления от них тоже не придут."),
             Tour.Step({ tSort }, "Сортировка",
@@ -1360,7 +1410,7 @@ class MainActivity : Activity() {
             Tour.Step({ search }, "Поиск",
                 "Начните печатать — останутся только подходящие приложения и строка «Искать в Google». «Перейти» на клавиатуре открывает первое найденное."),
             Tour.Step({ null }, "Экран блокировки и AOD",
-                "Календарь на экране блокировки: ⚙ → «Календарь на экране блокировки» → «Установить». Отпечаток при этом работает.\n\nСвой AOD в том же стиле: ⚙ → «Включить свой AOD»."),
+                "Всё в ⚙ → «Экран блокировки и AOD»: календарь на экране блокировки (отпечаток работает) и свой AOD в том же стиле."),
         )
         Tour(this, steps) {
             tourRunning = false

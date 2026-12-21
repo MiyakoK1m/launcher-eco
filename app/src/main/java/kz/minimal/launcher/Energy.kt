@@ -108,8 +108,8 @@ object Energy {
             line("• на экране: ${hm(aodMs)}, включался ${sum(a, AOD_LAUNCH, days)} раз")
             line("• средняя яркость: ${(aodBright * 100).roundToInt()}%")
             line("• оценка расхода: ~${(aodEst * aodMs / 3_600_000.0).roundToInt()}% заряда за период")
-            if (Prefs.aodMinutes(a) == 0 || Prefs.aodMinutes(a) >= 60) tips += "AOD показывается долго — поставьте таймер 15–30 мин (⚙ → «AOD: время показа»)."
-            if (aodBright > 0.2) tips += "Яркость AOD высокая (${(aodBright * 100).roundToInt()}%) — выберите «низкую» или «авто» (⚙ → «AOD: яркость»)."
+            if (Prefs.aodMinutes(a) == 0 || Prefs.aodMinutes(a) >= 60) tips += "AOD показывается долго — поставьте таймер 15–30 мин (⚙ → Экран блокировки и AOD → «AOD: время показа»)."
+            if (aodBright > 0.2) tips += "Яркость AOD высокая (${(aodBright * 100).roundToInt()}%) — выберите «низкую» или «авто» (⚙ → Экран блокировки и AOD → «AOD: яркость»)."
         } else line("• не показывался")
         line()
 
