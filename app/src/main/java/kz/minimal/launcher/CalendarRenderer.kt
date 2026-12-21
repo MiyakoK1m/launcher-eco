@@ -72,8 +72,8 @@ object CalendarRenderer {
             c.drawText(SimpleDateFormat("HH:mm", Locale.getDefault()).format(now), width / 2f, height * 0.20f, clockP)
             c.drawText(SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now).cap(), width / 2f, height * 0.20f + 30 * d, dateP)
         }
-        // Погода — на одном и том же месте и в AOD, и на экране блокировки
-        if (data.weather.isNotEmpty()) {
+        // AOD: погода по центру под своими часами
+        if (withClock && data.weather.isNotEmpty()) {
             val wP = paint(15f, 0xFFB0B0B0.toInt(), regular).apply { textAlign = Paint.Align.CENTER }
             val t = TextUtils.ellipsize(data.weather, wP, width - 56 * d, TextUtils.TruncateAt.END).toString()
             c.drawText(t, width / 2f, height * 0.20f + 58 * d, wP)
@@ -81,8 +81,17 @@ object CalendarRenderer {
 
         val left = 28 * d
         val right = width - 28 * d
-        var y = height * 0.38f            // выше — часы и дата Samsung
+        // Экран блокировки: начало — по настройке, чтобы не залезать на часы Samsung любого стиля
+        var y = if (withClock) height * 0.38f else height * Prefs.wallpaperTop(ctx) / 100f
         val bottomLimit = height * 0.80f  // ниже — ярлыки и значок отпечатка
+
+        // Экран блокировки: погода — первой строкой над календарём (под часами Samsung её не рисуем)
+        if (!withClock && data.weather.isNotEmpty()) {
+            val wP = paint(15f, 0xFFB0B0B0.toInt(), regular)
+            val t = TextUtils.ellipsize(data.weather, wP, width - 56 * d, TextUtils.TruncateAt.END).toString()
+            c.drawText(t, 28 * d, y, wP)
+            y += 30 * d
+        }
 
         // Заголовок месяца
         val title = paint(17f, Color.WHITE, regular)

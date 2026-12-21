@@ -147,6 +147,10 @@ object Prefs {
     fun setEnergySleep(c: Context, at: Long, pct: Int, aod: Boolean) =
         p(c).edit().putLong("en_sleep_at", at).putInt("en_sleep_pct", pct).putBoolean("en_sleep_aod", aod).apply()
 
+    // Обои экрана блокировки: с какой высоты (в % экрана) начинать
+    fun wallpaperTop(c: Context) = p(c).getInt("wp_top", 38)
+    fun setWallpaperTop(c: Context, v: Int) = p(c).edit().putInt("wp_top", v).apply()
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

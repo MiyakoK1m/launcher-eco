@@ -644,6 +644,7 @@ class MainActivity : Activity() {
             MenuAction("lockpreview", "Старый режим: предпросмотр") {
                 startActivity(Intent(this, LockScreenActivity::class.java))
             },
+            MenuAction("wptop", "Календарь на экране блокировки: высота — ${Prefs.wallpaperTop(this)}%") { wallpaperTopDialog() },
             MenuAction("lockdays", "События вперёд: ${Prefs.lockDays(this)} дн.") { lockDaysDialog() },
             MenuAction("hidden", "Скрытые приложения") { hiddenDialog() },
             MenuAction("groups", "Группы приложений и удаление") {
@@ -674,7 +675,7 @@ class MainActivity : Activity() {
         MenuGroup("Приложения", "папки, скрытые, группы и удаление",
             listOf("newfolder", "hidden", "groups")),
         MenuGroup("Экран блокировки и AOD", "календарь при блокировке, свой AOD",
-            listOf("wallpaper", "aod", "aodtime", "aodbright", "aodpreview", "aodcheck", "lockdays", "lock", "lockpreview")),
+            listOf("wallpaper", "wptop", "aod", "aodtime", "aodbright", "aodpreview", "aodcheck", "lockdays", "lock", "lockpreview")),
         MenuGroup("Блокировка приложений", "заблокировать сейчас, расписания",
             listOf("blocknow", "schedules")),
         MenuGroup("Батарея", "что тратит заряд и как улучшить",
@@ -876,6 +877,25 @@ class MainActivity : Activity() {
         try { startActivity(i) } catch (_: Exception) {
             safeStart(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
         }
+    }
+
+    /** С какой высоты начинать обои — под любой стиль часов Samsung. */
+    private fun wallpaperTopDialog() {
+        val opts = intArrayOf(30, 38, 45, 52, 58)
+        val names = arrayOf(
+            "30% — для маленьких часов",
+            "38% — для обычных часов (по умолчанию)",
+            "45% — для крупных часов",
+            "52% — для часов с календарём Samsung",
+            "58% — ниже всего",
+        )
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("С какой высоты начинать календарь")
+            .setSingleChoiceItems(names, opts.indexOf(Prefs.wallpaperTop(this)).coerceAtLeast(0)) { d, i ->
+                Prefs.setWallpaperTop(this, opts[i]); d.dismiss(); applyFilter()
+                toast("Заблокируйте экран, чтобы посмотреть")
+            }
+            .show()
     }
 
     private fun toggleLock() {
