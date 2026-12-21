@@ -53,6 +53,12 @@ class LockService : Service() {
     private var lastBlockShown = 0L
     private var polling = false
     private var pollCount = 0
+    private var pollMsBuffer = 0L
+
+    private fun flushPoll() {
+        if (pollMsBuffer > 0) Energy.add(this, Energy.POLL_MS, pollMsBuffer)
+        pollMsBuffer = 0L
+    }
 
     private val poll = object : Runnable {
         override fun run() {
@@ -74,7 +80,8 @@ class LockService : Service() {
             try { checkForeground() } catch (_: Exception) {}
             pollCount++
             if (pollCount % 20 == 0) Missed.flushIfDone(this@LockService)   // примерно раз в 10 с
-            Energy.add(this@LockService, Energy.POLL_MS, POLL_MS)
+            pollMsBuffer += POLL_MS
+            if (pollMsBuffer >= 60_000L) flushPoll()          // пишем статистику раз в минуту, не каждые 0,5 с
             main.postDelayed(this, POLL_MS)
         }
     }
@@ -209,6 +216,7 @@ class LockService : Service() {
     }
 
     private fun stopPolling() {
+        flushPoll()
         polling = false
         main.removeCallbacks(poll)
     }
