@@ -79,6 +79,17 @@ class AodActivity : Activity() {
         override fun onReceive(context: Context, intent: Intent) = finish()
     }
 
+    private var lastLevel = -1
+    private val power = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val lvl = intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+            if (intent.action != Intent.ACTION_BATTERY_CHANGED || lvl != lastLevel) {
+                lastLevel = lvl
+                refresh()
+            }
+        }
+    }
+
     private val proximity = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val near = e.values[0] < (e.sensor.maximumRange.coerceAtMost(5f))
@@ -139,6 +150,11 @@ class AodActivity : Activity() {
         hideBars()
 
         registerReceiver(screenOff, IntentFilter(Intent.ACTION_SCREEN_OFF), Context.RECEIVER_EXPORTED)
+        registerReceiver(power, IntentFilter().apply {
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        }, Context.RECEIVER_EXPORTED)
         sensorManager = getSystemService(SensorManager::class.java)
         sensorManager?.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.let {
             sensorManager?.registerListener(proximity, it, SensorManager.SENSOR_DELAY_NORMAL)
@@ -184,6 +200,7 @@ class AodActivity : Activity() {
         visible = false
         main.removeCallbacksAndMessages(null)
         try { unregisterReceiver(screenOff) } catch (_: Exception) {}
+        try { unregisterReceiver(power) } catch (_: Exception) {}
         sensorManager?.unregisterListener(proximity)
         sensorManager?.unregisterListener(light)
         io.shutdown()

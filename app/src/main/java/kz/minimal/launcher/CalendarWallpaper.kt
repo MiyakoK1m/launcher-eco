@@ -50,8 +50,26 @@ class CalendarWallpaper : WallpaperService() {
             override fun onChange(selfChange: Boolean) = requestDraw()
         }
 
+        private var lastBattery = ""
+        private val powerReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+                // перерисовываем при подключении/отключении и при смене процента во время зарядки
+                val key = "${intent.action}:${intent.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, -1)}:" +
+                    "${intent.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)}"
+                if (key != lastBattery) { lastBattery = key; requestDraw() }
+            }
+        }
+
         override fun onCreate(surfaceHolder: SurfaceHolder) {
             super.onCreate(surfaceHolder)
+            try {
+                registerReceiver(powerReceiver, android.content.IntentFilter().apply {
+                    addAction(android.content.Intent.ACTION_POWER_CONNECTED)
+                    addAction(android.content.Intent.ACTION_POWER_DISCONNECTED)
+                    addAction(android.content.Intent.ACTION_BATTERY_CHANGED)
+                }, android.content.Context.RECEIVER_EXPORTED)
+            } catch (_: Exception) {
+            }
             setTouchEventsEnabled(false)
             try {
                 contentResolver.registerContentObserver(CalendarContract.CONTENT_URI, true, calendarObserver)
@@ -60,6 +78,7 @@ class CalendarWallpaper : WallpaperService() {
         }
 
         override fun onDestroy() {
+            try { unregisterReceiver(powerReceiver) } catch (_: Exception) {}
             main.removeCallbacksAndMessages(null)
             try { contentResolver.unregisterContentObserver(calendarObserver) } catch (_: Exception) {}
             worker.quitSafely()

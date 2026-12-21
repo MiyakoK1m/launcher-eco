@@ -19,13 +19,14 @@ object CalendarRenderer {
     class Data(
         val month: Calendar, val today: Long, val dots: Set<Long>, val events: List<CalEvent>,
         val weather: String = "",          // строка погоды для AOD — та же, что в мини-виджете
+        val charging: String? = null,      // строка зарядки, null — не заряжается
     )
 
     /** Данные вместе с погодой — общие для AOD и обоев экрана блокировки. */
     fun loadWithWeather(ctx: Context): Data {
         val b = load(ctx)
         val w = try { MiniData.weather(ctx, false) } catch (_: Exception) { "" }
-        return Data(b.month, b.today, b.dots, b.events, w)
+        return Data(b.month, b.today, b.dots, b.events, w, Charging.info(ctx))
     }
 
     /** Загрузка данных (фоновый поток). */
@@ -78,6 +79,12 @@ object CalendarRenderer {
             val t = TextUtils.ellipsize(data.weather, wP, width - 56 * d, TextUtils.TruncateAt.END).toString()
             c.drawText(t, width / 2f, height * 0.20f + 58 * d, wP)
         }
+        // AOD: зарядка — под погодой, жёлтым
+        if (withClock && data.charging != null) {
+            val cP = paint(14f, Ui.ACCENT, regular).apply { textAlign = Paint.Align.CENTER }
+            val t = TextUtils.ellipsize(data.charging, cP, width - 56 * d, TextUtils.TruncateAt.END).toString()
+            c.drawText(t, width / 2f, height * 0.20f + (if (data.weather.isNotEmpty()) 82 else 58) * d, cP)
+        }
 
         val left = 28 * d
         val right = width - 28 * d
@@ -85,7 +92,13 @@ object CalendarRenderer {
         var y = if (withClock) height * 0.38f else height * Prefs.wallpaperTop(ctx) / 100f
         val bottomLimit = height * 0.80f  // ниже — ярлыки и значок отпечатка
 
-        // Экран блокировки: погода — первой строкой над календарём (под часами Samsung её не рисуем)
+        // Экран блокировки: зарядка — первой строкой (жёлтым), затем погода, затем календарь
+        if (!withClock && data.charging != null) {
+            val cP = paint(14f, Ui.ACCENT, regular)
+            val t = TextUtils.ellipsize(data.charging, cP, width - 56 * d, TextUtils.TruncateAt.END).toString()
+            c.drawText(t, 28 * d, y, cP)
+            y += 26 * d
+        }
         if (!withClock && data.weather.isNotEmpty()) {
             val wP = paint(15f, 0xFFB0B0B0.toInt(), regular)
             val t = TextUtils.ellipsize(data.weather, wP, width - 56 * d, TextUtils.TruncateAt.END).toString()
