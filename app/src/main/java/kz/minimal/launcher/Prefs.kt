@@ -151,6 +151,16 @@ object Prefs {
     fun wallpaperTop(c: Context) = p(c).getInt("wp_top", 38)
     fun setWallpaperTop(c: Context, v: Int) = p(c).edit().putInt("wp_top", v).apply()
 
+    // Док: 4 ячейки быстрого доступа (ключи AppEntry.key, "" — пусто)
+    fun dockKeys(c: Context): List<String> {
+        val l = (p(c).getString("dock", "") ?: "").split("|")
+        return List(4) { l.getOrNull(it) ?: "" }
+    }
+    fun setDockKey(c: Context, slot: Int, key: String) {
+        val l = dockKeys(c).toMutableList(); l[slot] = key
+        p(c).edit().putString("dock", l.joinToString("|")).apply()
+    }
+
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)
     fun stepBaseDay(c: Context) = p(c).getLong("st_base_day", 0L)

@@ -80,6 +80,7 @@ class MainActivity : Activity() {
     private var uninstallTotal = 0
     // три самых частых приложения — показываются над полем поиска
     private lateinit var freqRow: LinearLayout
+    private lateinit var dockRow: LinearLayout       // 4 ячейки быстрого доступа внизу
     private var launchCounts: Map<String, Int> = emptyMap()
     private var launchCountsAt = 0L
     private val ticker = object : Runnable {
@@ -175,8 +176,13 @@ class MainActivity : Activity() {
         }
         root.addView(freqRow, LinearLayout.LayoutParams(MATCH, WRAP))
         root.addView(search, LinearLayout.LayoutParams(MATCH, WRAP).apply {
-            setMargins(dp(16), dp(8), dp(16), dp(12))
+            setMargins(dp(16), dp(8), dp(16), dp(4))
         })
+        dockRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(12), dp(2), dp(12), dp(10))
+        }
+        root.addView(dockRow, LinearLayout.LayoutParams(MATCH, WRAP))
         setContentView(root)
         root.requestFocus()
         // Клавиатуру закрыли стрелкой, а поле пустое — выходим из режима поиска, шапка возвращается.
@@ -394,6 +400,7 @@ class MainActivity : Activity() {
                 if (counts != null) { launchCounts = counts; launchCountsAt = System.currentTimeMillis() }
                 apps = list
                 renderFreq()
+                renderDock()
                 applyFilter()
                 mini.refresh(apps)
             }
@@ -1365,6 +1372,76 @@ class MainActivity : Activity() {
     }
 
     /** Пока идёт поиск (курсор в поле или есть текст) — шапка скрыта, результаты сразу сверху. */
+    // ================= док: 4 ячейки быстрого доступа =================
+
+    private fun renderDock() {
+        dockRow.removeAllViews()
+        val keys = Prefs.dockKeys(this)
+        for (i in 0 until 4) {
+            val e = keys[i].takeIf { it.isNotEmpty() }?.let { k -> apps.firstOrNull { it.key == k } }
+            val cell = label(e?.label ?: "+", if (e == null) 20f else 14f, if (e == null) Ui.DIM else Color.WHITE, Ui.REGULAR).apply {
+                gravity = Gravity.CENTER
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(6), dp(12), dp(6), dp(12))
+                if (e != null && blocks.containsKey(e.pkg)) alpha = 0.35f
+                setOnClickListener { if (e != null) launch(e) else pickDockApp(i) }
+                setOnLongClickListener { dockMenu(i, e); true }
+            }
+            dockRow.addView(cell, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+    }
+
+    private fun dockMenu(slot: Int, e: AppEntry?) {
+        if (e == null) { pickDockApp(slot); return }
+        AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Ячейка ${slot + 1}: ${e.label}")
+            .setItems(arrayOf("Заменить приложение…", "Очистить ячейку")) { _, w ->
+                if (w == 0) pickDockApp(slot) else { Prefs.setDockKey(this, slot, ""); renderDock() }
+            }
+            .show()
+    }
+
+    /** Выбор приложения в ячейку: сверху частые, ниже все по алфавиту, с поиском. */
+    private fun pickDockApp(slot: Int) {
+        val all = apps.filter { !it.otherProfile }.distinctBy { it.key }
+            .sortedWith(compareBy<AppEntry, String>(Collator.getInstance()) { it.label })
+        val top = all.filter { (launchCounts[it.pkg] ?: 0) > 0 }.sortedByDescending { launchCounts[it.pkg] ?: 0 }.take(6)
+        var shown: List<AppEntry> = top + all.filter { it !in top }
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val input = EditText(this).apply {
+            hint = "поиск приложения"; setHintTextColor(Ui.DIM); setTextColor(Color.WHITE); isSingleLine = true
+        }
+        val list = ListView(this).apply { divider = null }
+        var dialog: AlertDialog? = null
+        fun bind() {
+            list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { it.label })
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val q = s.toString().trim().lowercase()
+                shown = if (q.isEmpty()) top + all.filter { it !in top } else all.filter { it.label.lowercase().contains(q) }
+                bind()
+            }
+        })
+        list.setOnItemClickListener { _, _, pos, _ ->
+            Prefs.setDockKey(this, slot, shown[pos].key)
+            renderDock()
+            dialog?.dismiss()
+        }
+        bind()
+        box.addView(input)
+        box.addView(list, LinearLayout.LayoutParams(MATCH, (resources.displayMetrics.heightPixels * 0.5).toInt()))
+        dialog = AlertDialog.Builder(this, Ui.DIALOG)
+            .setTitle("Ячейка ${slot + 1}")
+            .setView(box)
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     /** Чипы «частых» приложений над поиском. */
     private fun renderFreq() {
         freqRow.removeAllViews()
@@ -1390,6 +1467,7 @@ class MainActivity : Activity() {
     private fun updateSearchMode() {
         val searching = search.hasFocus() || search.text.isNotEmpty()
         freqRow.visibility = if (searching && freqRow.childCount > 0) View.VISIBLE else View.GONE
+        dockRow.visibility = if (searching) View.GONE else View.VISIBLE
         val v = if (searching) View.GONE else View.VISIBLE
         if (headerContent.visibility != v) {
             headerContent.visibility = v
@@ -1427,6 +1505,8 @@ class MainActivity : Activity() {
                 "Переключает список: по времени использования за сегодня или по алфавиту."),
             Tour.Step({ firstApp() }, "Приложения",
                 "Тап — открыть. Долгое нажатие — «В избранное *» (закрепить наверху), «В папку…», скрыть, удалить или открыть сведения о приложении. Папка раскрывается тапом, долгое нажатие на папку — переименовать, наполнить, удалить."),
+            Tour.Step({ dockRow }, "Быстрый доступ",
+                "4 ячейки в самом низу. Тап по «+» — выбрать приложение, тап по названию — открыть, долгое нажатие — заменить или очистить."),
             Tour.Step({ search }, "Поиск",
                 "Начните печатать — останутся только подходящие приложения и строка «Искать в Google». «Перейти» на клавиатуре открывает первое найденное."),
             Tour.Step({ null }, "Экран блокировки и AOD",
