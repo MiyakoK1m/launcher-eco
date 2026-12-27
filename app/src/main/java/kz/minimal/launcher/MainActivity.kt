@@ -220,6 +220,8 @@ class MainActivity : Activity() {
         super.onResume()
         if (!Prefs.tourDone(this) && !tourRunning) listView.postDelayed({ startTour() }, 900)
         applyStatusBarPref()
+        Unread.addListener(unreadListener)
+        adapter.notifyDataSetChanged()
         if (MiniType.MUSIC in Prefs.miniEnabled(this)) mini.music.start()
         main.removeCallbacks(statusTicker)
         main.post(statusTicker)
@@ -238,6 +240,7 @@ class MainActivity : Activity() {
         main.removeCallbacks(ticker)
         main.removeCallbacks(statusTicker)
         mini.music.stop()
+        Unread.removeListener(unreadListener)
     }
 
     override fun onStop() {
@@ -596,8 +599,9 @@ class MainActivity : Activity() {
                     name.alpha = 1f
                     name.setTextColor(Color.WHITE)
                     right.setTextColor(Ui.DIM)
+                    val unread = item.apps.distinctBy { it.pkg }.sumOf { Unread.counts[it.pkg] ?: 0 }
                     val total = formatUsage(item.apps.sumOf { it.usageMs })
-                    right.text = if (total.isEmpty()) "${item.apps.size}" else total
+                    right.text = rightText(unread, if (total.isEmpty()) "${item.apps.size}" else total)
                 }
                 is Row.App -> {
                     val e = item.e
@@ -615,7 +619,8 @@ class MainActivity : Activity() {
                     } else {
                         name.alpha = 1f
                         right.setTextColor(Ui.DIM)
-                        right.text = if (e.otherProfile) "раб." else formatUsage(e.usageMs)
+                        right.text = rightText(if (e.otherProfile) 0 else Unread.counts[e.pkg] ?: 0,
+                            if (e.otherProfile) "раб." else formatUsage(e.usageMs))
                     }
                 }
                 else -> {}
@@ -1372,6 +1377,23 @@ class MainActivity : Activity() {
     }
 
     /** Пока идёт поиск (курсор в поле или есть текст) — шапка скрыта, результаты сразу сверху. */
+    /** Справа в строке: число непрочитанных (жёлтым) и время использования (серым). */
+    private fun rightText(unread: Int, usage: String): CharSequence {
+        if (unread <= 0) return usage
+        val sb = android.text.SpannableStringBuilder()
+        val n = if (unread > 99) "99+" else unread.toString()
+        sb.append(n)
+        sb.setSpan(android.text.style.ForegroundColorSpan(Ui.ACCENT), 0, n.length, 0)
+        sb.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, n.length, 0)
+        sb.setSpan(android.text.style.RelativeSizeSpan(1.15f), 0, n.length, 0)
+        if (usage.isNotEmpty()) sb.append("   ").append(usage)
+        return sb
+    }
+
+    private val unreadListener: () -> Unit = {
+        if (!isDestroyed) { adapter.notifyDataSetChanged(); renderDock() }
+    }
+
     // ================= док: 4 ячейки быстрого доступа =================
 
     private fun renderDock() {
@@ -1379,7 +1401,8 @@ class MainActivity : Activity() {
         val keys = Prefs.dockKeys(this)
         for (i in 0 until 4) {
             val e = keys[i].takeIf { it.isNotEmpty() }?.let { k -> apps.firstOrNull { it.key == k } }
-            val cell = label(e?.label ?: "+", if (e == null) 20f else 14f, if (e == null) Ui.DIM else Color.WHITE, Ui.REGULAR).apply {
+            val n = e?.let { Unread.counts[it.pkg] } ?: 0
+            val cell = label(e?.let { if (n > 0) "${it.label} $n" else it.label } ?: "+", if (e == null) 20f else 14f, if (e == null) Ui.DIM else Color.WHITE, Ui.REGULAR).apply {
                 gravity = Gravity.CENTER
                 isSingleLine = true
                 ellipsize = android.text.TextUtils.TruncateAt.END

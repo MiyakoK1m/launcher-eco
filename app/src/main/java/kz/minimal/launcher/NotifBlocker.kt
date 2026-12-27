@@ -49,6 +49,11 @@ class NotifBlocker : NotificationListenerService() {
     override fun onListenerConnected() {
         instance = this
         sweep()
+        Unread.recompute(this)
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        Unread.recompute(this)
     }
 
     override fun onListenerDisconnected() {
@@ -59,6 +64,7 @@ class NotifBlocker : NotificationListenerService() {
         WeatherSource.onNotification(this, sbn)
         handle(sbn, count = true)
         Missed.flushIfDone(this)
+        Unread.recompute(this)
     }
 
     private fun sweep() {
@@ -85,6 +91,43 @@ class NotifBlocker : NotificationListenerService() {
 }
 
 /** Счётчик пропущенных уведомлений и сводка после окончания блока. */
+/**
+ * Непрочитанные по приложениям — по уведомлениям в шторке.
+ * Складываем сообщения всех чатов приложения (MessagingStyle), иначе — число в уведомлении или 1.
+ */
+object Unread {
+    @Volatile var counts: Map<String, Int> = emptyMap()
+        private set
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun addListener(l: () -> Unit) { listeners += l }
+    fun removeListener(l: () -> Unit) { listeners -= l }
+
+    fun recompute(s: NotificationListenerService) {
+        val items = try { s.activeNotifications } catch (_: Exception) { null } ?: return
+        val normal = HashMap<String, Int>()
+        val summary = HashMap<String, Int>()
+        for (sbn in items) {
+            if (sbn.isOngoing || sbn.packageName == s.packageName) continue
+            val n = sbn.notification
+            val msgs = n.extras?.getParcelableArray(Notification.EXTRA_MESSAGES)?.size ?: 0
+            val c = maxOf(1, n.number, msgs)
+            if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) {
+                summary[sbn.packageName] = maxOf(summary[sbn.packageName] ?: 0, maxOf(1, n.number))
+            } else {
+                normal[sbn.packageName] = (normal[sbn.packageName] ?: 0) + c
+            }
+        }
+        // у приложения только «сводка» — берём её число
+        summary.forEach { (p, c) -> if (p !in normal) normal[p] = c }
+        if (normal != counts) {
+            counts = normal
+            main.post { listeners.forEach { it() } }
+        }
+    }
+}
+
 object Missed {
     private const val CHANNEL = "missed"
 
