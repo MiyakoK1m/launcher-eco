@@ -50,10 +50,11 @@ object Prefs {
         val on = MiniType.values().filter { it.name in s }.toMutableSet()
         if ("_status_v2" !in s) on -= MiniType.STATUS        // строка статуса теперь выключена по умолчанию
         if ("_music_v1" !in s) on += MiniType.MUSIC          // новый мини-виджет включён сразу
+        if ("_fx_v1" !in s) on += MiniType.FX
         return on
     }
     fun setMiniEnabled(c: Context, s: Set<MiniType>) =
-        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_v2" + "_music_v1").apply()
+        p(c).edit().putStringSet("mini_on", s.map { it.name }.toSet() + "_status_v2" + "_music_v1" + "_fx_v1").apply()
 
     // Кэш погоды
     fun weatherText(c: Context) = p(c).getString("w_text", "") ?: ""
@@ -160,6 +161,24 @@ object Prefs {
         val l = dockKeys(c).toMutableList(); l[slot] = key
         p(c).edit().putString("dock", l.joinToString("|")).apply()
     }
+
+    // Курс валют
+    fun fxSource(c: Context) = p(c).getString("fx_src", "nbk") ?: "nbk"
+    fun setFxSource(c: Context, v: String) = p(c).edit().putString("fx_src", v).apply()
+    fun fxBase(c: Context) = p(c).getString("fx_base", "KZT") ?: "KZT"
+    fun setFxBase(c: Context, v: String) = p(c).edit().putString("fx_base", v).apply()
+    fun fxList(c: Context): List<String> =
+        (p(c).getString("fx_list", "USD,EUR,RUB") ?: "").split(",").filter { it.isNotEmpty() }
+    fun setFxList(c: Context, l: List<String>) = p(c).edit().putString("fx_list", l.joinToString(",")).apply()
+    fun fxCache(c: Context) = p(c).getString("fx_cache", "{}") ?: "{}"
+    fun fxCacheSrc(c: Context) = p(c).getString("fx_cache_src", "") ?: ""
+    fun fxCacheAt(c: Context) = p(c).getLong("fx_cache_at", 0L)
+    fun fxCacheDay(c: Context) = p(c).getString("fx_cache_day", "") ?: ""
+    fun setFxCache(c: Context, json: String, src: String, at: Long, day: String) = p(c).edit()
+        .putString("fx_cache", json).putString("fx_cache_src", src).putLong("fx_cache_at", at)
+        .putString("fx_cache_day", day).apply()
+    fun fxPrev(c: Context) = p(c).getString("fx_prev", "{}") ?: "{}"
+    fun setFxPrev(c: Context, v: String) = p(c).edit().putString("fx_prev", v).apply()
 
     // Шаги
     fun stepBase(c: Context) = p(c).getLong("st_base", 0L)

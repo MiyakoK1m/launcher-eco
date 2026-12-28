@@ -670,6 +670,9 @@ class MainActivity : Activity() {
                 Prefs.setHideStatusBar(this, !Prefs.hideStatusBar(this))
                 applyStatusBarPref()
             },
+            MenuAction("fx", "Курс валют: ${Prefs.fxList(this).joinToString(", ")} · ${Currency.sourceName(Prefs.fxSource(this))}") {
+                Currency.settings(this) { mini.refresh(apps, force = true); applyFilter() }
+            },
             MenuAction("weathersrc", "Источник погоды: ${WeatherSource.label(this)}") {
                 WeatherSource.chooseDialog(this) { mini.refresh(apps, force = true); applyFilter() }
             },
@@ -683,7 +686,7 @@ class MainActivity : Activity() {
 
     private fun menuGroups() = listOf(
         MenuGroup("Главный экран", "виджеты, погода, поиск, избранное",
-            listOf("widgets", "mini", "weathersrc", "favs", "websearch", "statusbar")),
+            listOf("widgets", "mini", "weathersrc", "fx", "favs", "websearch", "statusbar")),
         MenuGroup("Приложения", "папки, скрытые, группы и удаление",
             listOf("newfolder", "hidden", "groups")),
         MenuGroup("Экран блокировки и AOD", "календарь при блокировке, свой AOD",

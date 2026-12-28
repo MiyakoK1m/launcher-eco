@@ -38,6 +38,7 @@ enum class MiniType(val title: String, val short: String) {
     CLAUDE("Лимиты Claude (рядом с часами)", "claude"),
     STATUS("Статус: сигнал, Wi-Fi, звук, заряд (сверху)", "статус"),
     MUSIC("Музыка: трек и кнопки ⏮ ⏯ ⏭", "музыка"),
+    FX("Курс валют", "курс"),
     EVENT("Ближайшее событие", "дальше"),
     WEATHER("Погода", "погода"),
     BATTERY("Батарея и шаги", "заряд"),
@@ -256,6 +257,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
     private fun compute(t: MiniType, apps: List<AppEntry>, force: Boolean): String = when (t) {
         MiniType.EVENT -> MiniData.nextEvent(act)
         MiniType.WEATHER -> MiniData.weather(act, force)
+        MiniType.FX -> Currency.text(act, force)
         MiniType.BATTERY -> MiniData.battery(act)
         MiniType.SCREEN -> MiniData.screen(act, apps)
         MiniType.CLAUDE, MiniType.STATUS, MiniType.MUSIC -> ""
@@ -285,6 +287,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 setPadding(0, act.dp(3), 0, act.dp(3))
                 setOnClickListener { onTap(t) }
                 if (t == MiniType.WEATHER) setOnLongClickListener { WeatherSource.chooseDialog(act) { onChanged() }; true }
+                if (t == MiniType.FX) setOnLongClickListener { Currency.settings(act) { onChanged() }; true }
             }
             row.addView(act.label(t.short, 12f, Ui.DIM, Ui.REGULAR), LinearLayout.LayoutParams(act.dp(60), WRAP))
             row.addView(act.label(v, 15f, Color.WHITE, Ui.LIGHT).apply {
@@ -329,6 +332,7 @@ class MiniPanel(private val act: Activity, private val onChanged: () -> Unit) {
                 if (wellbeing != null) act.safeStart(wellbeing)
                 else act.safeStart(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }
+            MiniType.FX -> Currency.openSource(act)
             MiniType.CLAUDE, MiniType.STATUS, MiniType.MUSIC -> {}
         }
     }
