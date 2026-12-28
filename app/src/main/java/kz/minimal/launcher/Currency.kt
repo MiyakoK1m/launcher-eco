@@ -19,12 +19,14 @@ object Currency {
 
     val SOURCES = listOf(
         "nbk" to "Нацбанк РК — официальный курс тенге",
+        "mig" to "МИГ (mig.kz) — курс обменника: покупка / продажа",
         "cbr" to "ЦБ РФ — официальный курс рубля",
         "er" to "Рыночный курс (Open ER-API), обновляется раз в день",
     )
     val ALL = listOf("USD", "EUR", "RUB", "KZT", "CNY", "GBP", "TRY", "KGS", "UZS", "AED", "JPY", "CHF", "KRW", "GEL", "BYN", "THB")
 
     private const val CACHE_MS = 3 * 60 * 60_000L
+    private const val CACHE_MIG_MS = 30 * 60_000L      // обменник меняет курс в течение дня
 
     fun sourceName(id: String) = SOURCES.firstOrNull { it.first == id }?.second?.substringBefore(" —") ?: id
 
@@ -43,6 +45,24 @@ object Currency {
                     val d = Regex("<description>\\s*([0-9.,]+)\\s*</description>").find(x)?.groupValues?.get(1)?.replace(",", ".")?.toDoubleOrNull()
                     val q = Regex("<quant>\\s*([0-9]+)\\s*</quant>").find(x)?.groupValues?.get(1)?.toDoubleOrNull() ?: 1.0
                     if (t != null && d != null && q > 0) m[t] = d / q
+                }
+                if (m.isNotEmpty()) m["KZT"] = 1.0
+                m
+            }
+            "mig" -> {
+                // Таблица на mig.kz: «покупка  КОД  продажа». Убираем разметку и ищем тройки.
+                val (code, body) = Http.get("https://mig.kz/", mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 14)"))
+                if (code != 200) return emptyMap()
+                val text = body.replace(Regex("<[^>]+>"), " ").replace("&nbsp;", " ").replace(Regex("\\s+"), " ")
+                val m = HashMap<String, Double>()
+                Regex("([0-9]+(?:[.,][0-9]+)?) ([A-Z]{3}) ([0-9]+(?:[.,][0-9]+)?)").findAll(text).forEach { r ->
+                    val buy = r.groupValues[1].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    val cur = r.groupValues[2]
+                    val sell = r.groupValues[3].replace(",", ".").toDoubleOrNull() ?: return@forEach
+                    if (cur in m || buy <= 0 || sell <= 0 || sell < buy) return@forEach
+                    m[cur] = (buy + sell) / 2
+                    m["${cur}_buy"] = buy
+                    m["${cur}_sell"] = sell
                 }
                 if (m.isNotEmpty()) m["KZT"] = 1.0
                 m
@@ -87,7 +107,8 @@ object Currency {
         if (list.isEmpty()) return "выберите валюты — удерживайте строку"
 
         var rates = fromJson(Prefs.fxCache(c))
-        val fresh = Prefs.fxCacheSrc(c) == src && System.currentTimeMillis() - Prefs.fxCacheAt(c) < CACHE_MS
+        val ttl = if (src == "mig") CACHE_MIG_MS else CACHE_MS
+        val fresh = Prefs.fxCacheSrc(c) == src && System.currentTimeMillis() - Prefs.fxCacheAt(c) < ttl
         if (force || !fresh || rates.isEmpty()) {
             val got = try { fetch(src) } catch (_: Exception) { emptyMap() }
             if (got.isNotEmpty()) {
@@ -111,7 +132,10 @@ object Currency {
                 val old = pr / pb
                 when { v > old * 1.0005 -> " ↑"; v < old * 0.9995 -> " ↓"; else -> "" }
             } } ?: ""
-            "$cur ${fmt(v)}$arrow"
+            // МИГ в тенге — покупка / продажа, иначе — один курс
+            val buy = rates["${cur}_buy"]; val sell = rates["${cur}_sell"]
+            if (src == "mig" && base == "KZT" && buy != null && sell != null) "$cur ${fmt(buy)} / ${fmt(sell)}$arrow"
+            else "$cur ${fmt(v)}$arrow"
         }.joinToString(" · ").ifEmpty { "нет выбранных валют у этого источника" }
     }
 
@@ -125,6 +149,7 @@ object Currency {
         val url = when (Prefs.fxSource(a)) {
             "nbk" -> "https://nationalbank.kz/ru/exchangerates/ezhednevnye-oficialnye-rynochnye-kursy-valyut"
             "cbr" -> "https://www.cbr.ru/currency_base/daily/"
+            "mig" -> "https://mig.kz/"
             else -> "https://www.exchangerate-api.com/"
         }
         a.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
@@ -158,7 +183,7 @@ object Currency {
                 val id = SOURCES[i].first
                 Prefs.setFxSource(a, id)
                 // удобная валюта показа по умолчанию для официальных источников
-                if (id == "nbk") Prefs.setFxBase(a, "KZT")
+                if (id == "nbk" || id == "mig") Prefs.setFxBase(a, "KZT")
                 if (id == "cbr") Prefs.setFxBase(a, "RUB")
                 Prefs.setFxCache(a, "{}", "", 0L, "")
                 d.dismiss(); done()
